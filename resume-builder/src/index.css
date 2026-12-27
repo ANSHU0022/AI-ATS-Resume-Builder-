@@ -36,7 +36,7 @@
 }
 /* Wide monitors get more room at the same size. */
 @media (min-width: 1800px) {
-  #root :is(.hm-gallery, .ft-section, .st-section, .feedback-section, .jp-body, .footer-inner, .footer-bottom) { max-width: 1600px; }
+  #root :is(.hm-gallery, .ft-section, .st-section, .lv-section, .feedback-section, .jp-body, .footer-inner, .footer-bottom) { max-width: 1600px; }
   #root .rf-nav-container { max-width: 1540px; }
 }
 

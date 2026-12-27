@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
 import Features from '../../components/Features.jsx';
 import Steps from '../../components/Steps.jsx';
+import LaunchVideo from '../../components/LaunchVideo.jsx';
 import FeedbackSection from '../../components/FeedbackSection/FeedbackSection.jsx';
 import TemplateCarousel from './TemplateCarousel.jsx';
 import Icon from './Icon.jsx';
@@ -150,6 +151,8 @@ export default function HomePage() {
             <Features />
 
             <Steps />
+
+            <LaunchVideo />
 
             <FeedbackSection />
         </main>

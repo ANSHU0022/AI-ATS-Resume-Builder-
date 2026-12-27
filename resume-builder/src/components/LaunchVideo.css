@@ -1,0 +1,25 @@
+.lv-section { max-width: 1440px; margin: 0 auto; padding: 72px var(--gutter) 56px; box-sizing: border-box; color: var(--ink); }
+.lv-section h2 { margin: 0 0 36px; text-align: center; font-size: clamp(32px, 4vw, 52px); font-weight: 400; line-height: 1.12; letter-spacing: -0.025em; text-wrap: balance; }
+
+/* Never taller than the window, so the whole picture is visible while it plays. */
+.lv-frame { position: relative; width: min(100%, (var(--screen) - 150px) * 16 / 9, 1240px); min-width: min(100%, 560px); aspect-ratio: 16 / 9; margin: 0 auto; overflow: hidden; border-radius: 24px; background: #fbe9dd; box-shadow: 0 0 0 1px var(--line), 0 24px 64px rgba(120, 60, 20, 0.14); }
+.lv-frame button { display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: pointer; }
+.lv-frame :is(img, video) { display: block; width: 100%; height: 100%; object-fit: cover; }
+.lv-frame img { transition: transform 0.9s cubic-bezier(0.22, 1, 0.36, 1); }
+.lv-frame button:hover img { transform: scale(1.015); }
+.lv-frame button:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; border-radius: 24px; }
+.lv-frame video:focus { outline: none; }
+
+.lv-play { position: absolute; left: 50%; top: 50%; width: 92px; height: 92px; margin: -46px 0 0 -46px; display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: #fff; box-shadow: 0 0 0 10px rgba(255, 255, 255, 0.55), 0 16px 40px rgba(120, 45, 5, 0.35); transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1); }
+.lv-play svg { width: 40px; height: 40px; }
+.lv-frame button:hover .lv-play { transform: scale(1.07); }
+
+@media (max-width: 700px) {
+  .lv-section { padding-block: 56px 40px; }
+  .lv-section h2 { margin-bottom: 28px; }
+  .lv-frame:not(.is-wide) { width: min(100%, 360px, (var(--screen) - 110px) * 9 / 16); min-width: 0; aspect-ratio: 9 / 16; }
+  .lv-play { top: 87%; width: 76px; height: 76px; margin: -38px 0 0 -38px; }
+  .lv-play svg { width: 32px; height: 32px; }
+}
+.lv-frame.is-tall { width: min(100%, 360px, (var(--screen) - 110px) * 9 / 16); min-width: 0; aspect-ratio: 9 / 16; }
+@media (prefers-reduced-motion: reduce) { .lv-frame img, .lv-play { transition: none; } }
