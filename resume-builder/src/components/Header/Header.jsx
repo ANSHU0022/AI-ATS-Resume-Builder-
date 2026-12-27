@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { supabase } from '../../lib/supabase';
@@ -9,7 +9,15 @@ export default function Header() {
     const navigate = useNavigate();
     const [user, setUser] = useState(null);
     const [isMenuOpen, setIsMenuOpen] = useState(false);
+    const [isDocked, setIsDocked] = useState(false);
     const MotionDiv = motion.div;
+
+    useEffect(() => {
+        const onScroll = () => setIsDocked(window.scrollY > 8);
+        onScroll();
+        window.addEventListener('scroll', onScroll, { passive: true });
+        return () => window.removeEventListener('scroll', onScroll);
+    }, []);
 
     const goToFeedback = () => {
         if (window.location.pathname !== '/') {
@@ -114,11 +122,11 @@ export default function Header() {
     const closeMenu = () => setIsMenuOpen(false);
 
     return (
-        <nav className="rf-nav">
+        <nav className={`rf-nav${isDocked ? ' is-docked' : ''}`}>
             <div className="rf-nav-container">
-                <button className="rf-logo" type="button" onClick={() => navigate('/')}>
-                    <img src="/high-resolution-color-logo.png" alt="ATSForge Logo" className="rf-logo-img" />
-                </button>
+                <Link className="rf-logo" to="/" aria-label="ATSForge home" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
+                    <img src="/atsforge-logo.svg" alt="ATSForge" className="rf-logo-img" />
+                </Link>
 
                 {/* Desktop Nav */}
                 <ul className="rf-nav-links desktop-only">
@@ -195,7 +203,7 @@ export default function Header() {
                             >
                                 <div className="rf-sidebar-header">
                                     <button className="rf-logo" type="button" onClick={() => { navigate('/'); closeMenu(); }}>
-                                        <img src="/high-resolution-color-logo.png" alt="ATSForge Logo" className="rf-logo-img" />
+                                        <img src="/atsforge-logo.svg" alt="ATSForge Logo" className="rf-logo-img" />
                                     </button>
                                     <button className="rf-close-btn" onClick={closeMenu}>
                                         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
@@ -245,28 +253,28 @@ export default function Header() {
                                         <>
                                             <div style={{
                                                 display: 'flex', alignItems: 'center', gap: '10px',
-                                                background: 'rgba(124,92,191,0.08)', border: '1px solid rgba(124,92,191,0.18)',
+                                                background: 'rgba(17,17,17,0.08)', border: '1px solid rgba(17,17,17,0.18)',
                                                 borderRadius: '12px', padding: '10px 14px', marginBottom: '12px'
                                             }}>
                                                 <div style={{
                                                     width: 36, height: 36, borderRadius: '50%',
-                                                    background: 'linear-gradient(135deg,#a78bfa,#7c5cbf)',
+                                                    background: 'linear-gradient(135deg,#a7a7a7,#111111)',
                                                     display: 'flex', alignItems: 'center', justifyContent: 'center',
                                                     fontSize: 16, fontWeight: 700, color: '#fff', flexShrink: 0
                                                 }}>
                                                     {getFirstName()[0]?.toUpperCase() || '?'}
                                                 </div>
                                                 <div>
-                                                    <div style={{ fontSize: 13, fontWeight: 700, color: '#1a1a2e', fontFamily: "'Sora',sans-serif" }}>Hi, {getFirstName()} 👋</div>
-                                                    <div style={{ fontSize: 11, color: '#7c5cbf', fontFamily: "'Sora',sans-serif", marginTop: 1 }}>{user.email}</div>
+                                                    <div style={{ fontSize: 13, fontWeight: 700, color: '#1b1b1b', fontFamily: "'Faculty Glyphic', 'Segoe UI', system-ui, sans-serif" }}>Hi, {getFirstName()} 👋</div>
+                                                    <div style={{ fontSize: 11, color: '#111111', fontFamily: "'Faculty Glyphic', 'Segoe UI', system-ui, sans-serif", marginTop: 1 }}>{user.email}</div>
                                                 </div>
                                             </div>
                                             <button
                                                 style={{
                                                     width: '100%', padding: '11px', borderRadius: '12px',
-                                                    border: '1.5px solid rgba(124,92,191,0.25)',
+                                                    border: '1.5px solid rgba(17,17,17,0.25)',
                                                     background: 'rgba(255,255,255,0.8)', color: '#444',
-                                                    fontFamily: "'Sora',sans-serif", fontSize: 13, fontWeight: 600,
+                                                    fontFamily: "'Faculty Glyphic', 'Segoe UI', system-ui, sans-serif", fontSize: 13, fontWeight: 600,
                                                     cursor: 'pointer', transition: 'all 0.2s'
                                                 }}
                                                 onClick={handleLogout}

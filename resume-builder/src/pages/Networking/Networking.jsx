@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { supabase } from '../../lib/supabase';
 import { getSafeAIMessageFromError, getSafeAIMessageFromResponse } from '../../lib/aiError';
+import { AI_OPTIONS, TEXT_RULES } from "../../lib/aiModel";
 import './Networking.css';
 
 const Networking = () => {
@@ -143,11 +144,11 @@ Output ONLY the DM text. No explanations.`;
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                    model: "llama-3.1-8b-instant",
+                    ...AI_OPTIONS,
                     temperature: 0.7,
                     max_tokens: 1500,
                     messages: [
-                        { role: "system", content: "You are an expert job networking assistant. You write compelling, personalized outreach messages that get responses. Never use placeholder text like [Your Name] — always use the actual sender name provided." },
+                        { role: "system", content: "You are an expert job networking assistant. You write compelling, personalized outreach messages that get responses. Never use placeholder text like [Your Name] — always use the actual sender name provided." + TEXT_RULES },
                         { role: "user", content: prompt }
                     ]
                 })

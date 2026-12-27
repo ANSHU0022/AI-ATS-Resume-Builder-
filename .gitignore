@@ -4,3 +4,11 @@ node_modules/
 .git_disabled/
 temp_latex/
 dist/
+
+# Working material, never published
+original-images/
+logo-options/
+logos/
+screenshots/
+*.log
+.DS_Store

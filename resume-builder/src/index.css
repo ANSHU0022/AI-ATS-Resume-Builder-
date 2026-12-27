@@ -1,3 +1,47 @@
+/* The site's one typeface. The bold cut is a heavier drawing of the same font,
+   so browsers never fake a bold. There is no italic by design. */
+@font-face {
+  font-family: 'Faculty Glyphic';
+  src: url('/fonts/FacultyGlyphic-Regular.woff2') format('woff2');
+  font-weight: 100 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Faculty Glyphic';
+  src: url('/fonts/FacultyGlyphic-Bold.woff2') format('woff2');
+  font-weight: 600 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Site colours. Change --accent to recolour the small highlights. */
+:root {
+  --canvas: #f9f9f9;
+  --tile: #f4f4f2;
+  --ink: #111111;
+  --muted: #6a6a66;
+  --line: #ebebe9;
+  --accent: #d84300;
+  --gutter: clamp(18px, 7.9vw, 114px);
+}
+
+/* Size of the whole site on computers. 1 is full size; lower it to make everything smaller.
+   --screen is the height of the window at that size. Phones and tablets keep full size. */
+:root { --zoom: 1; --screen: 100dvh; }
+@media (min-width: 1201px) {
+  :root { --zoom: 0.9; --screen: calc(100dvh / var(--zoom)); }
+  #root { zoom: var(--zoom); }
+}
+/* Wide monitors get more room at the same size. */
+@media (min-width: 1800px) {
+  #root :is(.hm-gallery, .ft-section, .st-section, .feedback-section, .jp-body, .footer-inner, .footer-bottom) { max-width: 1600px; }
+  #root .rf-nav-container { max-width: 1540px; }
+}
+
+button, input, select, textarea { font-family: inherit; }
+
 *::before,
 *::after {
   box-sizing: border-box;
@@ -7,7 +51,7 @@
 * {
   scrollbar-width: thin;
   /* Firefox */
-  scrollbar-color: #c4c9d2 transparent;
+  scrollbar-color: #c9c9c9 transparent;
   /* Firefox */
 }
 
@@ -21,12 +65,12 @@
 }
 
 *::-webkit-scrollbar-thumb {
-  background: #c4c9d2;
+  background: #c9c9c9;
   border-radius: 10px;
 }
 
 *::-webkit-scrollbar-thumb:hover {
-  background: #9ca3af;
+  background: #a2a2a2;
 }
 
 body,
@@ -35,22 +79,21 @@ html {
   padding: 0;
   width: 100%;
   overflow-x: hidden;
-  background: #ede9f8;
-  font-family: 'Segoe UI', system-ui, sans-serif;
-  color: #1a2332;
+  background: var(--canvas);
+  -webkit-font-smoothing: antialiased;
+  font-family: 'Faculty Glyphic', 'Segoe UI', system-ui, sans-serif;
+  color: #222222;
 }
+
+/* `clip` and not `hidden`: hidden would stop the header from staying at the top while scrolling. */
+body { overflow-x: clip; }
 
 .page-bg {
   position: fixed;
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background:
-    radial-gradient(ellipse 75% 60% at 2% 60%, rgba(155, 90, 235, 0.50) 0%, transparent 55%),
-    radial-gradient(ellipse 65% 65% at 98% 15%, rgba(200, 130, 255, 0.44) 0%, transparent 52%),
-    radial-gradient(ellipse 50% 45% at 55% 100%, rgba(255, 185, 110, 0.22) 0%, transparent 48%),
-    radial-gradient(ellipse 35% 35% at 50% 48%, rgba(170, 110, 230, 0.14) 0%, transparent 55%),
-    #ede9f8;
+  background: #fff;
 }
 
 /* Ensure svgs inside buttons don't get squished by default paddings */
@@ -67,5 +110,5 @@ button {
 #root {
   position: relative;
   z-index: 1;
-  min-height: 100vh;
+  min-height: var(--screen);
 }

@@ -14,9 +14,9 @@ const ENV_FILE = path.join(__dirname, ".env");
 // ── Model Fallback Chain ──────────────────────────────────────────────────────
 // If the primary model hits a rate limit, we try the next one automatically.
 const MODEL_FALLBACK_CHAIN = [
-  "llama-3.1-8b-instant",       // Primary: fast, low token usage
-  "gemma2-9b-it",               // Fallback 1: good quality, higher TPM limit
-  "llama-3.2-3b-preview",       // Fallback 2: smallest, most lenient limits
+  "openai/gpt-oss-120b",        // Primary: best quality
+  "openai/gpt-oss-20b",         // Fallback 1: faster, separate rate limit
+  "qwen/qwen3.8-27b",           // Fallback 2: separate rate limit
 ];
 
 function buildSafeGroqError(status) {
@@ -59,7 +59,7 @@ app.use(express.json({ limit: "25mb" })); // Allow large resume/PDF payloads
 app.use(express.urlencoded({ limit: "25mb", extended: true }));
 
 // Serve the built React app (if using Vite/CRA build output)
-app.use(express.static(path.join(__dirname, "dist")));
+app.use(express.static(path.join(__dirname, "dist"), { redirect: false }));
 
 // ── Retry with exponential backoff ────────────────────────────────────────────
 async function sleep(ms) {
@@ -77,6 +77,8 @@ async function callGroqWithRetry(fetch, apiKey, body, maxRetries = 2) {
 
   for (const model of models) {
     const requestBody = { ...body, model };
+    // Only the gpt-oss models are sent this option.
+    if (!model.startsWith("openai/gpt-oss")) delete requestBody.reasoning_effort;
     let attempt = 0;
 
     while (attempt <= maxRetries) {
@@ -103,6 +105,8 @@ async function callGroqWithRetry(fetch, apiKey, body, maxRetries = 2) {
         if (groqResp.status === 429) {
           // Rate limited — wait and retry (or try next model after retries)
           const retryAfter = parseInt(groqResp.headers.get("retry-after") || "0", 10);
+          // A long wait means a daily limit: use the next model instead of hanging.
+          if (retryAfter > 8) break;
           const waitMs = retryAfter > 0 ? retryAfter * 1000 : Math.pow(2, attempt) * 1500;
           console.warn(`⚠️  Rate limited (429) on model "${model}" attempt ${attempt + 1}. Waiting ${waitMs}ms…`);
           await sleep(waitMs);
@@ -121,8 +125,8 @@ async function callGroqWithRetry(fetch, apiKey, body, maxRetries = 2) {
       }
     }
 
-    if (lastStatus === 429) {
-      // All retries on this model exhausted → try next model
+    if (lastStatus === 429 || lastStatus === 404) {
+      // Retries exhausted, or the model was retired → try next model
       console.warn(`🔄 Fallback: switching from "${model}" to next model in chain…`);
       continue;
     }
@@ -176,8 +180,21 @@ app.use('/api/pdf', pdfRoutes);
 // Health check
 app.get("/api/health", (_, res) => res.json({ status: "ok", service: "Groq Proxy", models: MODEL_FALLBACK_CHAIN }));
 
+// Old addresses
+app.get("/builder", (_, res) => res.redirect(301, "/ats-resume-builder"));
+app.get("/networking", (_, res) => res.redirect(301, "/network-outreach"));
+
 // Fallback: serve React app for all other routes (SPA routing)
-app.get(/(.*)/, (_, res) => res.sendFile(path.join(__dirname, "dist", "index.html")));
+app.get(/(.*)/, (req, res) => {
+  // Each page has its own prebuilt HTML (title, description); others use the main one.
+  res.sendFile(path.posix.join(req.path, "index.html"), { root: path.join(__dirname, "dist") }, (err) => {
+    if (!err || res.headersSent) return;
+    // Sign-in belongs to the app; any other unknown address is a real "not found".
+    const isApp = /^\/auth(\/|$)/.test(req.path);
+    if (!isApp) res.status(404);
+    res.sendFile(isApp ? "index.html" : "404.html", { root: path.join(__dirname, "dist") });
+  });
+});
 
 app.listen(PORT, () => {
   console.log(`✅ Groq proxy running at http://localhost:${PORT}`);

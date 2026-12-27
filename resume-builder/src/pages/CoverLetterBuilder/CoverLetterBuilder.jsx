@@ -5,6 +5,10 @@ import pdfjsWorkerUrl from "pdfjs-dist/build/pdf.worker.min.js?url";
 import { supabase } from "../../lib/supabase";
 import { exportCoverLetterPDF } from "../../lib/pdfExport";
 import { getSafeAIMessageFromError, getSafeAIMessageFromResponse } from "../../lib/aiError";
+import { AI_OPTIONS, TEXT_RULES } from "../../lib/aiModel";
+import FitPage from "../../components/FitPage.jsx";
+import LetterPaper from "./LetterPaper.jsx";
+import { LETTER_TEMPLATES, SAMPLE_LETTER } from "./letterTemplates.js";
 import "./CoverLetterBuilder.css";
 
 // ── PDF Worker Setup (same as ResumeBuilder) ──────────────────────────────────
@@ -43,10 +47,9 @@ const CL_FONTS = [
 // ── Utilities ─────────────────────────────────────────────────────────────────
 const loadCLFont = (url) => {
     if (!url) return;
-    const id = "clf-" + btoa(url).slice(0, 12);
-    if (!document.getElementById(id)) {
+    if (!document.querySelector(`link[href="${url}"]`)) {
         const l = document.createElement("link");
-        l.id = id; l.rel = "stylesheet"; l.href = url;
+        l.rel = "stylesheet"; l.href = url;
         document.head.appendChild(l);
     }
 };
@@ -83,13 +86,15 @@ const cleanCoverLetter = (text) => {
     return cleaned;
 };
 
+const paragraphs = (text) => text.split(/\n\s*\n/).map((part, index) => <div key={index} style={{ whiteSpace: "pre-wrap", marginBottom: "0.9em" }}>{part.trim()}</div>);
+
 // ── Design Tokens ─────────────────────────────────────────────────────────────
 const C = {
-    bg: "#f5f7fa", panelBg: "#ffffff", border: "#e3e8ef",
-    text: "#1a2332", textMuted: "#6b7688", textLight: "#9aa3af",
-    inputBg: "#ffffff", inputBorder: "#d5dae3",
-    accent: "#7c3aed", accentLight: "#f5f3ff", accentBorder: "#ddd6fe",
-    blue: "#2563eb", blueBg: "#eff6ff", blueBorder: "#bfdbfe",
+    bg: "#f7f7f7", panelBg: "#ffffff", border: "#e7e7e7",
+    text: "#222222", textMuted: "#757575", textLight: "#a2a2a2",
+    inputBg: "#ffffff", inputBorder: "#dadada",
+    accent: "#111111", accentLight: "#f4f4f4", accentBorder: "#dadada",
+    blue: "#111111", blueBg: "#f5f5f5", blueBorder: "#d8d8d8",
 };
 
 export default function CoverLetterBuilder() {
@@ -126,11 +131,11 @@ export default function CoverLetterBuilder() {
     const [clCopied, setClCopied] = useState(false);
 
     // ── Preview / Formatting State ────────────────────────────────────────────
-    const [clTemplate, setClTemplate] = useState(() => localStorage.getItem("cl_template") || "executive");
+    const [clTemplate, setClTemplate] = useState(() => LETTER_TEMPLATES.find(t => t.id === localStorage.getItem("cl_template"))?.id || "executive");
     const [clHeadingFont, setClHeadingFont] = useState("'EB Garamond', serif");
     const [clBodyFont, setClBodyFont] = useState("'Source Sans 3', sans-serif");
     const [clFontSize, setClFontSize] = useState(11);
-    const [clLineHeight, setClLineHeight] = useState(1.85);
+    const [clLineHeight, setClLineHeight] = useState(1.6);
     const [clEditMode, setClEditMode] = useState(false);
     const [clDownloading, setClDownloading] = useState(false);
     const [showFontPanel, setShowFontPanel] = useState(false);
@@ -180,6 +185,11 @@ export default function CoverLetterBuilder() {
     const date = new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
     const links = [linkedin, github].filter(Boolean);
     const cleanedText = cleanCoverLetter(coverLetter);
+    const exportRef = useRef(null);
+    const paper = {
+        template: clTemplate, name: name || "Your Name", role: jt === "the position" ? "" : jt, email, phone, location, links, date,
+        manager: clHiringManager, company: clCompany, headingFont: clHeadingFont, bodyFont: clBodyFont, fontSize: clFontSize, lineHeight: clLineHeight,
+    };
 
     // ── CV Upload & Parse ─────────────────────────────────────────────────────
     const uploadCVAndParse = async (file) => {
@@ -217,7 +227,7 @@ RESUME TEXT:
             const parseResp = await fetch("/api/groq", {
                 method: "POST", headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                    model: "llama-3.1-8b-instant",
+                    ...AI_OPTIONS,
                     temperature: 0.1,
                     max_tokens: 4000,
                     response_format: { type: "json_object" },
@@ -310,7 +320,7 @@ ${certStr || "Not provided"}`;
 CANDIDATE:
 Name: ${name || "Candidate"}
 Email: ${email || ""} | Phone: ${phone || ""} | Location: ${location || ""}
-(No resume uploaded — write a professional letter based on the job description only)`;
+(No resume uploaded — write about interest in the role only. Do not claim any experience, employer, skill or achievement)`;
         }
 
         const prompt = `Write a ${toneMap[clTone]} professional cover letter that is ${lengthMap[clLength]}.${resumeSection}
@@ -336,9 +346,9 @@ STRICT RULES:
             const resp = await fetch("/api/groq", {
                 method: "POST", headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                    model: "llama-3.1-8b-instant", temperature: 0.72, max_tokens: 1500,
+                    ...AI_OPTIONS, temperature: 0.72, max_tokens: 1500,
                     messages: [
-                        { role: "system", content: "You are a world-class career coach and cover letter writer. You write specific, ATS-optimized cover letters using only the candidate's real experience. Every sentence must add value. Never use cliche phrases." },
+                        { role: "system", content: "You are a world-class career coach and cover letter writer. You write specific, ATS-optimized cover letters using only the candidate's real experience. Every sentence must add value. Never use cliche phrases." + TEXT_RULES },
                         { role: "user", content: prompt }
                     ]
                 })
@@ -367,80 +377,11 @@ STRICT RULES:
         if (!coverLetter) return;
         setClDownloading(true);
         try {
-            let bodyHtml = "";
-            const fontLinks = [clHeadingFont, clBodyFont].map(f => CL_FONTS.find(x => x.family === f)).filter(f => f?.url).map(f => `<link rel="stylesheet" href="${f.url}">`).join("\n");
-            if (clTemplate === "executive") {
-                bodyHtml = `<div style="font-family:${clBodyFont};padding:56px 64px;background:#fff;color:#1e293b;">
-          <div style="font-family:${clHeadingFont};font-size:26pt;font-weight:700;color:#0f172a;margin-bottom:5px;">${name || "Your Name"}</div>
-          <div style="font-size:10.5pt;font-weight:600;color:#2563eb;margin-bottom:8px;">Applying for: ${jt}</div>
-          <div style="font-size:9pt;color:#64748b;">${[email, phone, location].filter(Boolean).join(" · ")}${links.length ? " · " + links.join(" · ") : ""}</div>
-          <div style="height:2px;background:linear-gradient(to right,#0f172a 55%,#e2e8f0 100%);margin:20px 0 24px;"></div>
-          <div style="display:flex;justify-content:space-between;margin-bottom:26px;">
-            <div style="font-size:9.5pt;color:#64748b;font-style:italic;">${date}</div>
-            <div style="text-align:right;"><div style="font-family:${clHeadingFont};font-size:12pt;font-weight:700;color:#0f172a;">${clHiringManager || ""}</div><div style="font-size:10pt;font-weight:600;color:#475569;">${clCompany || ""}</div></div>
-          </div>
-          <div style="font-family:${clHeadingFont};font-size:12pt;font-weight:600;color:#0f172a;margin-bottom:20px;">Dear ${clHiringManager || "Hiring Team"},</div>
-          <div style="font-size:${clFontSize}pt;line-height:${clLineHeight};text-align:justify;white-space:pre-wrap;">${cleanedText}</div>
-          <div style="margin-top:28px;"><div style="font-size:11pt;margin-bottom:30px;">Sincerely,</div><div style="width:160px;height:1px;background:#cbd5e1;margin-bottom:6px;"></div><div style="font-family:${clHeadingFont};font-size:13pt;font-weight:700;color:#0f172a;margin-bottom:2px;">${name || ""}</div><div style="font-size:9pt;color:#64748b;">Applying for: ${jt}</div></div>
-        </div>`;
-            } else if (clTemplate === "modern") {
-                bodyHtml = `<div style="display:flex;font-family:${clBodyFont};">
-          <div style="width:30%;background:#0f172a;color:#fff;padding:40px 20px;">
-            <div style="font-family:${clHeadingFont};font-size:16pt;font-weight:700;color:#fff;margin-bottom:4px;">${name || "Your Name"}</div>
-            <div style="font-size:8pt;color:#94a3b8;text-transform:uppercase;letter-spacing:1.5px;margin-bottom:3px;">Applying for</div>
-            <div style="font-size:9.5pt;color:#60a5fa;font-weight:600;margin-bottom:18px;line-height:1.4;">${jt}</div>
-            <div style="height:1px;background:#334155;margin-bottom:16px;"></div>
-            <div style="font-size:8pt;color:#94a3b8;text-transform:uppercase;letter-spacing:1.5px;margin-bottom:8px;">Contact</div>
-            ${[email, phone, location, ...links].filter(Boolean).map(c => `<div style="font-size:8.5pt;color:#cbd5e1;margin-bottom:5px;word-break:break-all;">${c}</div>`).join("")}
-            <div style="height:1px;background:#334155;margin:16px 0;"></div>
-            <div style="font-size:8pt;color:#94a3b8;text-transform:uppercase;letter-spacing:1.5px;margin-bottom:6px;">Date</div>
-            <div style="font-size:8.5pt;color:#cbd5e1;margin-bottom:16px;">${date}</div>
-            <div style="font-size:8pt;color:#94a3b8;text-transform:uppercase;letter-spacing:1.5px;margin-bottom:6px;">To</div>
-            <div style="font-size:10pt;font-weight:700;color:#fff;margin-bottom:2px;">${clHiringManager || ""}</div>
-            <div style="font-size:9pt;color:#94a3b8;">${clCompany || ""}</div>
-          </div>
-          <div style="flex:1;padding:44px 40px;background:#fff;">
-            <div style="font-family:${clHeadingFont};font-size:13pt;font-weight:600;color:#0f172a;margin-bottom:22px;">Dear ${clHiringManager || "Hiring Team"},</div>
-            <div style="font-size:${clFontSize}pt;line-height:${clLineHeight};color:#1e293b;text-align:justify;white-space:pre-wrap;">${cleanedText}</div>
-            <div style="margin-top:28px;"><div style="font-size:11pt;margin-bottom:26px;">Sincerely,</div><div style="width:40px;height:3px;background:#2563eb;margin-bottom:10px;"></div><div style="font-family:${clHeadingFont};font-size:13pt;font-weight:700;color:#0f172a;margin-bottom:3px;">${name || ""}</div><div style="font-size:9pt;color:#64748b;">Applying for: ${jt}</div></div>
-          </div>
-        </div>`;
-            } else {
-                bodyHtml = `<div style="font-family:${clBodyFont};padding:64px 80px;background:#fff;color:#374151;">
-          <div style="font-family:${clHeadingFont};font-size:22pt;font-weight:700;color:#111827;letter-spacing:-0.5px;margin-bottom:3px;">${name || "Your Name"}</div>
-          <div style="font-size:10pt;color:#6b7280;font-weight:500;margin-bottom:10px;">Applying for: ${jt}</div>
-          <div style="font-size:8.5pt;color:#9ca3af;">${[email, phone, location].filter(Boolean).join("  |  ")}</div>
-          <div style="width:32px;height:3px;background:#111827;margin:18px 0 20px;"></div>
-          <div style="font-size:9pt;color:#9ca3af;margin-bottom:16px;">${date}</div>
-          <div style="margin-bottom:22px;"><div style="font-size:10.5pt;font-weight:700;color:#111827;margin-bottom:1px;">${clHiringManager || ""}</div><div style="font-size:10pt;color:#6b7280;">${clCompany || ""}</div></div>
-          <div style="font-size:11pt;font-weight:600;color:#111827;margin-bottom:18px;">Dear ${clHiringManager || "Hiring Team"},</div>
-          <div style="font-size:${clFontSize}pt;line-height:${clLineHeight};white-space:pre-wrap;color:#374151;">${cleanedText}</div>
-          <div style="margin-top:28px;"><div style="font-size:10.5pt;margin-bottom:22px;color:#374151;">Sincerely,</div><div style="font-family:${clHeadingFont};font-size:12pt;font-weight:700;color:#111827;margin-bottom:2px;">${name || ""}</div><div style="font-size:9pt;color:#9ca3af;">Applying for: ${jt}</div></div>
-        </div>`;
-            }
-            const container = document.createElement("div");
-            container.style.cssText = "position:absolute;left:0;top:0;width:794px;background:#fff;z-index:-9999;pointer-events:none;";
-            container.innerHTML = bodyHtml;
-            document.body.appendChild(container);
-            // Inject font links into <head> (they don't work inside a div for html2canvas)
-            const fontEls = [clHeadingFont, clBodyFont].map(f => CL_FONTS.find(x => x.family === f)).filter(f => f?.url);
-            const _addedFontLinks = [];
-            fontEls.forEach(f => {
-                if (!document.querySelector(`link[href="${f.url}"]`)) {
-                    const lnk = document.createElement("link");
-                    lnk.rel = "stylesheet"; lnk.href = f.url;
-                    document.head.appendChild(lnk);
-                    _addedFontLinks.push(lnk);
-                }
-                loadCLFont(f.url);
-            });
-            await new Promise(r => setTimeout(r, 800));
+            // The hidden copy of the letter is what gets printed, so the PDF matches the preview.
+            await document.fonts.ready;
             const jtClean = jt.replace(/[^a-zA-Z0-9 ]/g, "").replace(/\s+/g, "_");
             const nameClean = (name || "").replace(/\s+/g, "_");
-            const el = container.firstElementChild || container;
-            await exportCoverLetterPDF(el, `Cover_Letter_${nameClean}${jtClean ? "_" + jtClean : ""}.pdf`);
-            document.body.removeChild(container);
-            if (typeof _addedFontLinks !== "undefined") _addedFontLinks.forEach(l => l.remove());
+            await exportCoverLetterPDF(exportRef.current.firstElementChild, `Cover_Letter_${nameClean}${jtClean ? "_" + jtClean : ""}.pdf`);
         } catch (e) {
             console.error("PDF download error:", e);
             alert("PDF download failed: " + e.message);
@@ -474,7 +415,7 @@ STRICT RULES:
                 </button>
                 <div className="cl-navbar-center">
                     <div className="cl-navbar-icon">
-                        <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="#7c3aed" strokeWidth="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2zM22 6l-10 7L2 6" /></svg>
+                        <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="#111111" strokeWidth="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2zM22 6l-10 7L2 6" /></svg>
                     </div>
                     <div>
                         <div className="cl-navbar-title">Cover Letter Builder</div>
@@ -788,7 +729,7 @@ STRICT RULES:
                                         </div>
                                     ) : (
                                         <div className="cl-upload-prompt">
-                                            <svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke="#7c3aed" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" /></svg>
+                                            <svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke="#111111" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" /></svg>
                                             <div className="cl-upload-title">Upload your CV / Resume</div>
                                             <div className="cl-upload-sub">PDF only · Drag & drop or click · AI auto-extracts your experience</div>
                                         </div>
@@ -889,11 +830,7 @@ STRICT RULES:
                     <div className="cl-toolbar">
                         {/* Template selector */}
                         <div className="cl-toolbar-group">
-                            {[
-                                { id: "executive", label: "Executive" },
-                                { id: "modern", label: "Modern" },
-                                { id: "minimal", label: "Minimal" },
-                            ].map(t => (
+                            {LETTER_TEMPLATES.map(t => (
                                 <button key={t.id} onClick={() => setClTemplate(t.id)}
                                     className={`cl-template-btn ${clTemplate === t.id ? "cl-template-active" : ""}`}>
                                     {t.label}
@@ -964,7 +901,7 @@ STRICT RULES:
                         {/* Line Spacing */}
                         <div className="cl-toolbar-group">
                             <span className="cl-spacing-label">Spacing</span>
-                            {[1.5, 1.8, 2.0].map(lh => (
+                            {[1.4, 1.6, 1.8].map(lh => (
                                 <button key={lh} onClick={() => setClLineHeight(lh)}
                                     className={`cl-spacing-btn ${clLineHeight === lh ? "cl-spacing-active" : ""}`}>{lh}</button>
                             ))}
@@ -991,108 +928,15 @@ STRICT RULES:
 
                     {/* Preview Canvas */}
                     <div className="cl-preview-scroll">
-                        <div className="cl-page-wrap-outer">
-                        <div className="cl-page-wrap">
-
-                            {/* ── EXECUTIVE TEMPLATE ── */}
-                            {clTemplate === "executive" && (
-                                <div className="cl-paper cl-executive">
-                                    <div style={{ fontFamily: clHeadingFont, fontSize: "26pt", fontWeight: 700, color: "#0f172a", marginBottom: 5 }}>{name || "Your Name"}</div>
-                                    {jt && <div style={{ fontFamily: "'Source Sans 3',sans-serif", fontSize: "10.5pt", fontWeight: 600, color: "#2563eb", marginBottom: 8 }}>Applying for: {jt}</div>}
-                                    <div style={{ fontSize: "9pt", color: "#64748b" }}>
-                                        {[email, phone, location].filter(Boolean).join(" · ")}
-                                        {links.length > 0 && <> · {links.map((l, i) => <span key={i} style={{ color: "#2563eb" }}>{i > 0 ? " · " : ""}{l}</span>)}</>}
-                                    </div>
-                                    <div style={{ height: 2, background: "linear-gradient(to right,#0f172a 55%,#e2e8f0 100%)", margin: "20px 0 24px" }} />
-                                    <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 26 }}>
-                                        <div style={{ fontSize: "9.5pt", color: "#64748b", fontStyle: "italic" }}>{date}</div>
-                                        <div style={{ textAlign: "right" }}>
-                                            {clHiringManager && <div style={{ fontFamily: clHeadingFont, fontSize: "12pt", fontWeight: 700, color: "#0f172a" }}>{clHiringManager}</div>}
-                                            {clCompany && <div style={{ fontSize: "10pt", fontWeight: 600, color: "#475569" }}>{clCompany}</div>}
-                                        </div>
-                                    </div>
-                                    {!clLoading && <div style={{ fontFamily: clHeadingFont, fontSize: "12pt", fontWeight: 600, color: "#0f172a", marginBottom: 20 }}>Dear {clHiringManager || "Hiring Team"},</div>}
-                                    {clLoading && <div className="cl-loading-text">✨ Creating your cover letter...</div>}
-                                    {!clLoading && clEditMode && <textarea value={coverLetter} onChange={e => setCoverLetter(e.target.value)} className="cl-edit-area" style={{ fontFamily: clBodyFont, fontSize: `${clFontSize}pt`, lineHeight: clLineHeight }} />}
-                                    {!clLoading && !clEditMode && cleanedText && <div style={{ fontFamily: clBodyFont, fontSize: `${clFontSize}pt`, lineHeight: clLineHeight, color: "#1e293b", whiteSpace: "pre-wrap", textAlign: "justify", marginBottom: 18 }}>{cleanedText}</div>}
-                                    {!clLoading && !clEditMode && !cleanedText && !clEditMode && <div className="cl-empty-text">Your cover letter will appear here.<br />Fill in the form on the left,<br />then click Generate ✨</div>}
-                                    {cleanedText && !clLoading && !clEditMode && (
-                                        <div style={{ marginTop: 28 }}>
-                                            <div style={{ fontFamily: clBodyFont, fontSize: "11pt", color: "#1e293b", marginBottom: 32 }}>Sincerely,</div>
-                                            <div style={{ width: 160, height: 1, background: "#cbd5e1", marginBottom: 6 }} />
-                                            <div style={{ fontFamily: clHeadingFont, fontSize: "13pt", fontWeight: 700, color: "#0f172a", marginBottom: 2 }}>{name || "Your Name"}</div>
-                                            <div style={{ fontSize: "9pt", color: "#64748b" }}>Applying for: {jt}</div>
-                                        </div>
-                                    )}
-                                </div>
-                            )}
-
-                            {/* ── MODERN TEMPLATE ── */}
-                            {clTemplate === "modern" && (
-                                <div className="cl-paper" style={{ display: "flex", padding: 0, overflow: "hidden" }}>
-                                    <div style={{ width: "28%", background: "#0f172a", color: "#fff", padding: "40px 20px", display: "flex", flexDirection: "column" }}>
-                                        <div style={{ fontFamily: clHeadingFont, fontSize: "16pt", fontWeight: 700, color: "#fff", marginBottom: 4, lineHeight: 1.2 }}>{name || "Your Name"}</div>
-                                        <div style={{ fontSize: "8pt", color: "#94a3b8", textTransform: "uppercase", letterSpacing: 1.5, marginBottom: 3 }}>Applying for</div>
-                                        <div style={{ fontSize: "9.5pt", color: "#60a5fa", fontWeight: 600, lineHeight: 1.4, marginBottom: 0 }}>{jt}</div>
-                                        <div style={{ height: 1, background: "#334155", margin: "16px 0" }} />
-                                        <div style={{ fontSize: "8pt", color: "#94a3b8", textTransform: "uppercase", letterSpacing: 1.5, marginBottom: 10 }}>Contact</div>
-                                        {[email, phone, location, ...links].filter(Boolean).map((c, i) => (
-                                            <div key={i} style={{ fontSize: "8.5pt", color: "#cbd5e1", marginBottom: 6, wordBreak: "break-all", lineHeight: 1.4 }}>{c}</div>
-                                        ))}
-                                        <div style={{ height: 1, background: "#334155", margin: "16px 0" }} />
-                                        <div style={{ fontSize: "8pt", color: "#94a3b8", textTransform: "uppercase", letterSpacing: 1.5, marginBottom: 6 }}>Date</div>
-                                        <div style={{ fontSize: "8.5pt", color: "#cbd5e1", marginBottom: 16 }}>{date}</div>
-                                        <div style={{ fontSize: "8pt", color: "#94a3b8", textTransform: "uppercase", letterSpacing: 1.5, marginBottom: 6 }}>To</div>
-                                        {clHiringManager && <div style={{ fontSize: "10pt", fontWeight: 700, color: "#fff", marginBottom: 2 }}>{clHiringManager}</div>}
-                                        {clCompany && <div style={{ fontSize: "9pt", color: "#94a3b8" }}>{clCompany}</div>}
-                                    </div>
-                                    <div style={{ flex: 1, padding: "44px 40px 44px 36px", position: "relative" }}>
-                                        {!clLoading && <div style={{ fontFamily: clHeadingFont, fontSize: "13pt", fontWeight: 600, color: "#0f172a", marginBottom: 22 }}>Dear {clHiringManager || "Hiring Team"},</div>}
-                                        {clLoading && <div className="cl-loading-text">✨ Creating your cover letter...</div>}
-                                        {!clLoading && clEditMode && <textarea value={coverLetter} onChange={e => setCoverLetter(e.target.value)} className="cl-edit-area" style={{ fontFamily: clBodyFont, fontSize: `${clFontSize}pt`, lineHeight: clLineHeight }} />}
-                                        {!clLoading && !clEditMode && cleanedText && <div style={{ fontFamily: clBodyFont, fontSize: `${clFontSize}pt`, lineHeight: clLineHeight, color: "#1e293b", whiteSpace: "pre-wrap", textAlign: "justify", marginBottom: 16 }}>{cleanedText}</div>}
-                                        {!clLoading && !clEditMode && !cleanedText && <div className="cl-empty-text" style={{ paddingTop: 40 }}>Your cover letter will appear here.<br />Fill in the form,<br />then click Generate ✨</div>}
-                                        {cleanedText && !clLoading && !clEditMode && (
-                                            <div style={{ marginTop: 28 }}>
-                                                <div style={{ fontSize: "11pt", color: "#1e293b", marginBottom: 28 }}>Sincerely,</div>
-                                                <div style={{ width: 40, height: 3, background: "#2563eb", marginBottom: 10 }} />
-                                                <div style={{ fontFamily: clHeadingFont, fontSize: "13pt", fontWeight: 700, color: "#0f172a", marginBottom: 3 }}>{name || "Your Name"}</div>
-                                                <div style={{ fontSize: "9pt", color: "#64748b" }}>Applying for: {jt}</div>
-                                            </div>
-                                        )}
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* ── MINIMAL TEMPLATE ── */}
-                            {clTemplate === "minimal" && (
-                                <div className="cl-paper" style={{ padding: "64px 80px" }}>
-                                    <div style={{ fontFamily: clHeadingFont, fontSize: "22pt", fontWeight: 700, color: "#111827", letterSpacing: -0.5, marginBottom: 3 }}>{name || "Your Name"}</div>
-                                    {jt && <div style={{ fontSize: "10pt", color: "#6b7280", fontWeight: 500, marginBottom: 10 }}>Applying for: {jt}</div>}
-                                    <div style={{ fontSize: "8.5pt", color: "#9ca3af" }}>{[email, phone, location].filter(Boolean).join("  |  ")}</div>
-                                    <div style={{ width: 32, height: 3, background: "#111827", margin: "18px 0 20px" }} />
-                                    <div style={{ fontSize: "9pt", color: "#9ca3af", marginBottom: 16 }}>{date}</div>
-                                    <div style={{ marginBottom: 22 }}>
-                                        {clHiringManager && <div style={{ fontSize: "10.5pt", fontWeight: 700, color: "#111827", marginBottom: 1 }}>{clHiringManager}</div>}
-                                        {clCompany && <div style={{ fontSize: "10pt", color: "#6b7280" }}>{clCompany}</div>}
-                                    </div>
-                                    {!clLoading && <div style={{ fontFamily: clHeadingFont, fontSize: "11pt", fontWeight: 600, color: "#111827", marginBottom: 18 }}>Dear {clHiringManager || "Hiring Team"},</div>}
-                                    {clLoading && <div className="cl-loading-text">✨ Creating your cover letter...</div>}
-                                    {!clLoading && clEditMode && <textarea value={coverLetter} onChange={e => setCoverLetter(e.target.value)} className="cl-edit-area" style={{ fontFamily: clBodyFont, fontSize: `${clFontSize}pt`, lineHeight: clLineHeight }} />}
-                                    {!clLoading && !clEditMode && cleanedText && <div style={{ fontFamily: clBodyFont, fontSize: `${clFontSize}pt`, lineHeight: clLineHeight, color: "#374151", whiteSpace: "pre-wrap", textAlign: "left", marginBottom: 16 }}>{cleanedText}</div>}
-                                    {!clLoading && !clEditMode && !cleanedText && <div className="cl-empty-text" style={{ paddingTop: 40 }}>Your cover letter will appear here.<br />Fill in the form,<br />then click Generate ✨</div>}
-                                    {cleanedText && !clLoading && !clEditMode && (
-                                        <div style={{ marginTop: 28 }}>
-                                            <div style={{ fontSize: "10.5pt", color: "#374151", marginBottom: 24 }}>Sincerely,</div>
-                                            <div style={{ fontFamily: clHeadingFont, fontSize: "12pt", fontWeight: 700, color: "#111827", marginBottom: 2 }}>{name || "Your Name"}</div>
-                                            <div style={{ fontSize: "9pt", color: "#9ca3af" }}>Applying for: {jt}</div>
-                                        </div>
-                                    )}
-                                </div>
-                            )}
-
-                        </div>{/* cl-page-wrap */}
-                        </div>{/* cl-page-wrap-outer */}
+                        <FitPage max={windowWidth > 1800 ? 1.1 : 0.85}>
+                            <LetterPaper {...paper}>
+                                {clLoading ? <div className="cl-loading-text">Writing your cover letter…</div>
+                                    : clEditMode ? <textarea value={coverLetter} onChange={e => setCoverLetter(e.target.value)} className="cl-edit-area" style={{ fontFamily: clBodyFont, fontSize: `${clFontSize}pt`, lineHeight: clLineHeight }} />
+                                        : cleanedText ? paragraphs(cleanedText)
+                                            : <div className="cl-sample">{paragraphs(SAMPLE_LETTER)}</div>}
+                            </LetterPaper>
+                        </FitPage>
+                        <div ref={exportRef} aria-hidden="true" className="cl-export"><LetterPaper {...paper}>{paragraphs(cleanedText)}</LetterPaper></div>
                     </div>{/* cl-preview-scroll */}
                 </div>{/* cl-right */}
             </div>{/* end cl-body */}

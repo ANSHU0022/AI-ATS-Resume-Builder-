@@ -1,4 +1,4 @@
-const CACHE_NAME = "atsforge-shell-v1";
+const CACHE_NAME = "atsforge-shell-v4";
 const APP_SHELL = [
   "/",
   "/manifest.webmanifest",

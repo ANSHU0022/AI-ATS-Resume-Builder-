@@ -29,13 +29,13 @@ export default function EditorNavbar({
                     </svg>
                 </Link>
                 <div className={styles.logo}>
-                    <span className={styles.logoIcon}>$\\LaTeX$</span>
+                    <span className={styles.logoIcon}>LaTeX</span>
                     <span className={styles.logoText}>Editor</span>
                 </div>
             </div>
 
             <div className={styles.navCenter}>
-                <div className={styles.betaBadge}>BETA VERSION</div>
+                <div className={styles.betaBadge}>Beta</div>
             </div>
 
             <div className={styles.navRight}>

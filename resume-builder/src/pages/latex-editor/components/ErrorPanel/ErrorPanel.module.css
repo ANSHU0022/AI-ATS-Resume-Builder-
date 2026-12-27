@@ -22,7 +22,7 @@
     align-items: center;
     cursor: pointer;
     font-size: 13px;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font-family: 'Faculty Glyphic', 'Segoe UI', system-ui, sans-serif;
 }
 
 .errorTitle {
@@ -83,6 +83,6 @@
     border-top: 1px solid #4a1515;
     color: #aaaaaa;
     font-size: 12px;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    font-style: italic;
+    font-family: 'Faculty Glyphic', 'Segoe UI', system-ui, sans-serif;
+    font-style: normal;
 }

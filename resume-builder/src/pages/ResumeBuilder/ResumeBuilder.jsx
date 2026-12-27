@@ -1,16 +1,17 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { lazy, Suspense, useState, useEffect, useRef, useCallback } from "react";
+import FitPage from "../../components/FitPage.jsx";
 import { Routes, Route, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { exportResumePDF, exportCoverLetterPDF } from "../../lib/pdfExport";
 import * as pdfjsLib from "pdfjs-dist";
 // Use Vite's ?url syntax to get the worker path statically
 import pdfjsWorkerUrl from "pdfjs-dist/build/pdf.worker.min.js?url";
-import LatexEditor from "../latex-editor/pages";
 import FontPickerPanel from "../../components/FontPickerPanel/FontPickerPanel";
 import { supabase } from "../../lib/supabase";
 import Template4 from "./templates/Template4";
 import Template5Preview from "./components/Template5Preview";
 import { buildResumeSnapshot, calculateJDScore, calculateResumeScore, formatResumeReviewPayload } from "./scoring";
 import { getSafeAIMessageFromError, getSafeAIMessageFromResponse } from "../../lib/aiError";
+import { AI_OPTIONS, TEXT_RULES } from "../../lib/aiModel";
 import "./ResumeBuilder.css";
 // Set the workerSrc for PDF.js globally
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsWorkerUrl;
@@ -41,11 +42,11 @@ const icons = {
 // ── Design Tokens ──────────────────────────────────────────────────────────────
 const C = {
   appBg: "#f8f9fa", sidebarBg: "#ffffff", panelBg: "#ffffff",
-  toolbarBg: "#ffffff", previewBg: "#f1f3f5", cardBg: "#ffffff",
-  atsBg: "#f8f5ff", border: "#e5e7eb", cardBorder: "#e5e7eb",
+  toolbarBg: "#ffffff", previewBg: "#f3f3f3", cardBg: "#ffffff",
+  atsBg: "#f6f6f6", border: "#e7e7e7", cardBorder: "#e7e7e7",
   text: "#111111", textMuted: "#666666", textLight: "#888888",
-  inputBg: "#ffffff", inputBorder: "#d1d5db",
-  accent: "#6B4DB0", accentLight: "rgba(107, 77, 176, 0.08)", accentBorder: "rgba(107, 77, 176, 0.2)",
+  inputBg: "#ffffff", inputBorder: "#d5d5d5",
+  accent: "#111111", accentLight: "rgba(17,17,17, 0.08)", accentBorder: "rgba(17,17,17, 0.2)",
 };
 
 const initialData = {
@@ -230,6 +231,8 @@ function PaginatedResume({ data, template, exportRef, headingFont, bodyFont, fon
       if (h > 0) setTotalH(h);
 
       const containerRect = el.getBoundingClientRect();
+      // Turn screen pixels back into page pixels, whatever size the site is shown at.
+      const shown = containerRect.width / el.offsetWidth || 1;
       const breaks = [0];
       let nextBoundary = PAGE_H;
 
@@ -238,9 +241,9 @@ function PaginatedResume({ data, template, exportRef, headingFont, bodyFont, fon
         .map(item => {
           const rect = item.getBoundingClientRect();
           return {
-            top: Math.round(rect.top - containerRect.top),
-            bottom: Math.round(rect.bottom - containerRect.top),
-            height: Math.round(rect.height),
+            top: Math.round((rect.top - containerRect.top) / shown),
+            bottom: Math.round((rect.bottom - containerRect.top) / shown),
+            height: Math.round(rect.height / shown),
           };
         })
         .filter(pos => pos.height >= 12 && pos.height < PAGE_H)
@@ -517,7 +520,7 @@ function TemplateB({ data, headingFont, bodyFont, fontSize = 10, lineHeight = 1.
   const bf = bodyFont?.family || "'Segoe UI', sans-serif";
   const { personal: p, summary, skills, education, experience, projects, certifications, achievements } = data;
   return (
-    <div style={{ fontFamily: bf, fontSize: `${fontSize}pt`, color: "#1a1a1a", background: "#fff", display: "flex", minHeight: "100%", lineHeight: lineHeight }}>
+    <div style={{ fontFamily: bf, fontSize: `${fontSize}pt`, color: "#1a1a1a", background: "#fff", display: "flex", minHeight: PAGE_H, lineHeight: lineHeight }}>
       <div style={{ width: "32%", background: "#2c3e50", color: "#ecf0f1", padding: "28px 16px" }}>
         {p.name && <div style={{ fontSize: "15pt", fontWeight: 700, fontFamily: hf, color: "#fff", marginBottom: 4 }}>{p.name}</div>}
         {p.title && <div style={{ fontSize: "9pt", color: "#bdc3c7", marginBottom: 16 }}>{p.title}</div>}
@@ -583,7 +586,7 @@ function TemplateB({ data, headingFont, bodyFont, fontSize = 10, lineHeight = 1.
             {experience.filter(e => e.role).map((e, i) => (
               <div key={i} style={{ marginBottom: 10 }}>
                 <div style={{ display: "flex", justifyContent: "space-between" }}><strong style={{ fontFamily: hf }}><WithLinkIcon url={e.link} text={e.role} color={C.accent} /></strong><span style={{ fontSize: "9pt", color: "#555" }}>{e.duration}</span></div>
-                <div style={{ color: "#2c3e50", fontStyle: "italic", fontFamily: hf }}>{e.company}{e.location ? ` Â· ${e.location}` : ""}</div>
+                <div style={{ color: "#2c3e50", fontStyle: "italic", fontFamily: hf }}>{e.company}{e.location ? ` · ${e.location}` : ""}</div>
                 {e.bullets?.filter(b => b?.trim()).length > 0 && (
                   <ul style={{ margin: "4px 0 0 18px", padding: 0 }}>
                     {e.bullets.filter(b => b?.trim()).map((b, j) => <li key={j} style={{ marginBottom: 2 }}>{b}</li>)}
@@ -597,7 +600,7 @@ function TemplateB({ data, headingFont, bodyFont, fontSize = 10, lineHeight = 1.
           <RS title="PROJECTS" accent="#2c3e50" headingFontFamily={hf}>
             {projects.filter(p => p.name).map((proj, i) => (
               <div key={i} style={{ marginBottom: 7 }}>
-                <strong style={{ fontFamily: hf }}><WithLinkIcon url={proj.link} text={proj.name} /></strong>{proj.tech && <span style={{ fontSize: "9pt", color: "#555" }}> Â· {proj.tech}</span>}
+                <strong style={{ fontFamily: hf }}><WithLinkIcon url={proj.link} text={proj.name} /></strong>{proj.tech && <span style={{ fontSize: "9pt", color: "#555" }}> · {proj.tech}</span>}
                 {proj.bullets?.filter(b => b?.trim()).length > 0 && (
                   <ul style={{ margin: "4px 0 0 18px", padding: 0 }}>
                     {proj.bullets.filter(b => b?.trim()).map((b, j) => <li key={j} style={{ marginBottom: 2 }}>{b}</li>)}
@@ -673,8 +676,8 @@ function TemplateModal({ onClose, activeTemplate, onSelect }) {
       desc: "Traditional ATS-safe layout with clear sections and familiar hierarchy.",
       badge: "ATS Safe",
       audience: "General roles",
-      accent: "#4f46e5",
-      soft: "linear-gradient(180deg, #eef2ff 0%, #ffffff 100%)",
+      accent: "#111111",
+      soft: "linear-gradient(180deg, #f2f2f2 0%, #ffffff 100%)",
       icon: icons.file,
       layout: "classic",
     },
@@ -684,8 +687,8 @@ function TemplateModal({ onClose, activeTemplate, onSelect }) {
       desc: "Contemporary split layout with a stronger visual presence for mid-career resumes.",
       badge: "Balanced",
       audience: "Product, ops, business",
-      accent: "#0f766e",
-      soft: "linear-gradient(180deg, #ecfeff 0%, #ffffff 100%)",
+      accent: "#111111",
+      soft: "linear-gradient(180deg, #fafafa 0%, #ffffff 100%)",
       icon: icons.layers,
       layout: "sidebar",
     },
@@ -695,8 +698,8 @@ function TemplateModal({ onClose, activeTemplate, onSelect }) {
       desc: "Clean compact layout that puts content first with minimal visual decoration.",
       badge: "Minimal",
       audience: "Simple applications",
-      accent: "#334155",
-      soft: "linear-gradient(180deg, #f8fafc 0%, #ffffff 100%)",
+      accent: "#3f3f3f",
+      soft: "linear-gradient(180deg, #fafafa 0%, #ffffff 100%)",
       icon: icons.book,
       layout: "minimal",
     },
@@ -706,8 +709,8 @@ function TemplateModal({ onClose, activeTemplate, onSelect }) {
       desc: "LaTeX-style builder template with a formal academic and analyst-friendly feel.",
       badge: "Structured",
       audience: "Analyst, academic, ops",
-      accent: "#7c3aed",
-      soft: "linear-gradient(180deg, #f5f3ff 0%, #ffffff 100%)",
+      accent: "#111111",
+      soft: "linear-gradient(180deg, #f4f4f4 0%, #ffffff 100%)",
       icon: icons.award,
       layout: "formal",
     },
@@ -717,22 +720,22 @@ function TemplateModal({ onClose, activeTemplate, onSelect }) {
       desc: "Optimized for software engineering, data science, AI, ML, and other technical job applications.",
       badge: "Best for Tech Roles",
       audience: "Software Engineer, Data Science, AI, ML",
-      accent: "#0f766e",
-      soft: "linear-gradient(135deg, #ecfeff 0%, #f0fdf4 45%, #ffffff 100%)",
+      accent: "#111111",
+      soft: "linear-gradient(135deg, #fafafa 0%, #f0fdf4 45%, #ffffff 100%)",
       icon: icons.code,
       layout: "tech",
     }
   ];
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(15, 23, 42, 0.6)", display: "flex", alignItems: "flex-start", justifyContent: "center", zIndex: 10000, backdropFilter: "blur(4px)", paddingTop: 96, paddingBottom: 16 }}>
-      <div className="modal-enter card" style={{ background: "#fff", width: "min(520px, calc(100vw - 20px))", maxHeight: "min(680px, calc(100vh - 20px))", borderRadius: 20, padding: 18, boxShadow: "0 24px 56px rgba(2, 6, 23, 0.22)", position: "relative", overflowY: "auto" }}>
-        <button onClick={onClose} style={{ position: "absolute", top: 20, right: 20, width: 32, height: 32, background: "#f1f5f9", border: "none", borderRadius: "50%", cursor: "pointer", color: "#64748b", display: "flex", alignItems: "center", justifyContent: "center" }}>
+    <div style={{ position: "fixed", inset: 0, background: "rgba(23,23,23, 0.6)", display: "flex", alignItems: "flex-start", justifyContent: "center", zIndex: 10000, backdropFilter: "blur(4px)", paddingTop: 96, paddingBottom: 16 }}>
+      <div className="modal-enter card" style={{ background: "#fff", width: "min(520px, calc(100vw - 20px))", maxHeight: "min(680px, calc(100vh - 20px))", borderRadius: 20, padding: 18, boxShadow: "0 24px 56px rgba(6,6,6, 0.22)", position: "relative", overflowY: "auto" }}>
+        <button onClick={onClose} style={{ position: "absolute", top: 20, right: 20, width: 32, height: 32, background: "#f4f4f4", border: "none", borderRadius: "50%", cursor: "pointer", color: "#727272", display: "flex", alignItems: "center", justifyContent: "center" }}>
           <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
         </button>
         <div style={{ marginBottom: 14, paddingRight: 34 }}>
-          <h2 style={{ margin: "0 0 5px 0", fontSize: 20, fontWeight: 900, color: "#0f172a", letterSpacing: -0.5 }}>Choose Template</h2>
-          <div style={{ fontSize: 12, color: "#64748b", lineHeight: 1.55 }}>
+          <h2 style={{ margin: "0 0 5px 0", fontSize: 20, fontWeight: 900, color: "#171717", letterSpacing: -0.5 }}>Choose Template</h2>
+          <div style={{ fontSize: 12, color: "#727272", lineHeight: 1.55 }}>
             Template 5 is the dedicated template for software engineering, data science, AI, and ML roles.
           </div>
         </div>
@@ -748,34 +751,34 @@ function TemplateModal({ onClose, activeTemplate, onSelect }) {
                   textAlign: "left",
                   padding: 0,
                   borderRadius: 16,
-                  border: `2px solid ${isActive ? t.accent : "#e2e8f0"}`,
+                  border: `2px solid ${isActive ? t.accent : "#e7e7e7"}`,
                   background: isActive ? t.soft : "#fff",
                   cursor: "pointer",
                   transition: "transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease",
-                  boxShadow: isActive ? `0 12px 22px ${t.accent}18` : "0 4px 12px rgba(15, 23, 42, 0.04)",
+                  boxShadow: isActive ? `0 12px 22px ${t.accent}18` : "0 4px 12px rgba(23,23,23, 0.04)",
                   overflow: "hidden",
                   position: "relative",
                 }}
               >
                 <div style={{ padding: 14, display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
                   <div style={{ display: "flex", gap: 12, flex: 1, minWidth: 0 }}>
-                    <div style={{ width: 38, height: 38, borderRadius: 12, background: isActive ? t.accent : "#f8fafc", border: `1px solid ${isActive ? `${t.accent}55` : "#e2e8f0"}`, display: "flex", alignItems: "center", justifyContent: "center", color: isActive ? "#fff" : t.accent, flexShrink: 0 }}>
+                    <div style={{ width: 38, height: 38, borderRadius: 12, background: isActive ? t.accent : "#fafafa", border: `1px solid ${isActive ? `${t.accent}55` : "#e7e7e7"}`, display: "flex", alignItems: "center", justifyContent: "center", color: isActive ? "#fff" : t.accent, flexShrink: 0 }}>
                       <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d={t.icon} /></svg>
                     </div>
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4, minWidth: 0 }}>
-                        <span style={{ fontSize: 15, fontWeight: 800, color: "#0f172a" }}>{t.label}</span>
+                        <span style={{ fontSize: 15, fontWeight: 800, color: "#171717" }}>{t.label}</span>
                         {t.id === "5" && (
                           <span style={{ padding: "3px 7px", borderRadius: 999, background: `${t.accent}18`, border: `1px solid ${t.accent}40`, color: t.accent, fontSize: 9, fontWeight: 800, letterSpacing: 0.3, whiteSpace: "nowrap" }}>
                             Tech Focus
                           </span>
                         )}
                       </div>
-                      <div style={{ fontSize: 11, color: "#475569", lineHeight: 1.45, marginBottom: 6 }}>{t.desc}</div>
+                      <div style={{ fontSize: 11, color: "#535353", lineHeight: 1.45, marginBottom: 6 }}>{t.desc}</div>
                       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                         <span style={{ fontSize: 10, color: t.accent, fontWeight: 800, letterSpacing: 0.3 }}>{t.badge}</span>
-                        <span style={{ fontSize: 10, color: "#94a3b8" }}>•</span>
-                        <span style={{ fontSize: 10, color: "#64748b", fontWeight: 700 }}>{t.audience}</span>
+                        <span style={{ fontSize: 10, color: "#a1a1a1" }}>•</span>
+                        <span style={{ fontSize: 10, color: "#727272", fontWeight: 700 }}>{t.audience}</span>
                       </div>
                     </div>
                   </div>
@@ -784,7 +787,7 @@ function TemplateModal({ onClose, activeTemplate, onSelect }) {
                       <svg width={13} height={13} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
                     </div>
                   ) : (
-                    <div style={{ padding: "3px 7px", borderRadius: 999, background: "#f8fafc", border: "1px solid #e2e8f0", color: "#94a3b8", fontSize: 9, fontWeight: 800, flexShrink: 0 }}>
+                    <div style={{ padding: "3px 7px", borderRadius: 999, background: "#fafafa", border: "1px solid #e7e7e7", color: "#a1a1a1", fontSize: 9, fontWeight: 800, flexShrink: 0 }}>
                       {t.id}
                     </div>
                   )}
@@ -890,7 +893,7 @@ RESUME TEXT:
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: "llama-3.1-8b-instant",
+          ...AI_OPTIONS,
           temperature: 0.1,
           max_tokens: 4000,
           response_format: { type: "json_object" },
@@ -937,7 +940,7 @@ RESUME TEXT:
   const isBusy = status === "extracting" || status === "parsing";
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,0.50)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center" }}
+    <div style={{ position: "fixed", inset: 0, background: "rgba(23,23,23,0.50)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center" }}
       onClick={e => e.target === e.currentTarget && onClose()}>
       <div style={{ background: "#fff", borderRadius: 18, width: 500, boxShadow: "0 24px 64px rgba(0,0,0,0.20)", overflow: "hidden" }}>
 
@@ -946,7 +949,7 @@ RESUME TEXT:
           <div>
             <div style={{ fontSize: 16, fontWeight: 800, color: C.text }}>Upload Existing Resume</div>
             <div style={{ fontSize: 11, color: C.textMuted, marginTop: 2 }}>
-              Powered by <span style={{ fontWeight: 700, color: "#7c5cbf" }}>AI</span> · Real-time ATS parsing
+              Powered by <span style={{ fontWeight: 700, color: "#111111" }}>AI</span> · Real-time ATS parsing
             </div>
           </div>
           <button onClick={onClose} style={{ background: "#f3f4f6", border: "none", borderRadius: 8, width: 30, height: 30, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", color: C.textMuted }}>
@@ -956,9 +959,9 @@ RESUME TEXT:
 
         <div style={{ padding: "20px 24px 24px" }}>
 
-          <div style={{ background: "#f5f3ff", border: "1px solid #ddd6fe", borderRadius: 8, padding: "8px 12px", marginBottom: 14, display: "flex", alignItems: "flex-start", gap: 8 }}>
+          <div style={{ background: "#f4f4f4", border: "1px solid #dadada", borderRadius: 8, padding: "8px 12px", marginBottom: 14, display: "flex", alignItems: "flex-start", gap: 8 }}>
             <span style={{ fontSize: 14 }}>⚡</span>
-            <div style={{ fontSize: 11, color: "#5b21b6" }}>
+            <div style={{ fontSize: 11, color: "#111111" }}>
               <strong>Advanced AI</strong> analyzes your resume with high precision — typically <strong>5–10× faster</strong> than standard tools. Your resume is parsed in seconds.
             </div>
           </div>
@@ -1010,7 +1013,7 @@ RESUME TEXT:
           )}
 
           {/* What gets auto-filled */}
-          <div style={{ background: "#f8fafc", borderRadius: 8, padding: "9px 12px", marginBottom: 16, border: `1px solid ${C.border}` }}>
+          <div style={{ background: "#fafafa", borderRadius: 8, padding: "9px 12px", marginBottom: 16, border: `1px solid ${C.border}` }}>
             <div style={{ fontSize: 10, fontWeight: 700, color: C.textMuted, marginBottom: 6, letterSpacing: 0.5 }}>AI WILL AUTO-FILL ALL 8 SECTIONS:</div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
               {["Personal", "Summary", "Skills", "Education", "Experience", "Projects", "Certifications", "Achievements"].map(s => (
@@ -1025,7 +1028,7 @@ RESUME TEXT:
               Cancel
             </button>
             <button onClick={parseResume} disabled={!canParse || isBusy || status === "done"}
-              style={{ flex: 2, padding: "9px 16px", background: canParse ? "linear-gradient(135deg, #7c5cbf, #6b4db0)" : "#e5e7eb", border: "none", borderRadius: 8, color: canParse ? "#fff" : "#9ca3af", fontSize: 13, fontWeight: 700, cursor: canParse ? "pointer" : "not-allowed", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, boxShadow: canParse ? "0 2px 8px rgba(107, 77, 176, 0.2)" : "none" }}>
+              style={{ flex: 2, padding: "9px 16px", background: canParse ? "linear-gradient(135deg, #111111, #111111)" : "#e7e7e7", border: "none", borderRadius: 8, color: canParse ? "#fff" : "#a2a2a2", fontSize: 13, fontWeight: 700, cursor: canParse ? "pointer" : "not-allowed", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, boxShadow: canParse ? "0 2px 8px rgba(17,17,17, 0.2)" : "none" }}>
               <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d={icons.upload} /></svg>
               {isBusy ? "Working…" : status === "done" ? "✓ Done!" : "Parse with AI ⚡"}
             </button>
@@ -1049,7 +1052,7 @@ function AIOptimizationModal({ onClose, data, setData, parseMeta, resumeAiReview
 
   const ringColors = (score) => {
     if (score >= 80) return { fg: "#16a34a", bg: "#dcfce7", text: "#166534" };
-    if (score >= 60) return { fg: "#d97706", bg: "#fef3c7", text: "#92400e" };
+    if (score >= 60) return { fg: "#111111", bg: "#f2f2f2", text: "#111111" };
     return { fg: "#dc2626", bg: "#fee2e2", text: "#991b1b" };
   };
 
@@ -1171,7 +1174,7 @@ function AIOptimizationModal({ onClose, data, setData, parseMeta, resumeAiReview
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            model: "llama-3.1-8b-instant",
+            ...AI_OPTIONS,
             temperature: 0.2,
             max_tokens: 1800,
             response_format: { type: "json_object" },
@@ -1414,59 +1417,59 @@ ${JSON.stringify(payload)}`
 
   const sectionHeading = (title, count) => (
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 10 }}>
-      <div style={{ fontSize: 14, fontWeight: 800, color: "#0f172a" }}>{title}</div>
-      <div style={{ fontSize: 11, fontWeight: 700, color: "#64748b" }}>{count}</div>
+      <div style={{ fontSize: 14, fontWeight: 800, color: "#171717" }}>{title}</div>
+      <div style={{ fontSize: 11, fontWeight: 700, color: "#727272" }}>{count}</div>
     </div>
   );
 
   const comparisonCardStyle = (isApplied) => ({
-    border: `1px solid ${isApplied ? "#86efac" : "#e5e7eb"}`,
+    border: `1px solid ${isApplied ? "#86efac" : "#e7e7e7"}`,
     background: isApplied ? "#f0fdf4" : "#fff",
     borderRadius: 14,
     padding: 16,
   });
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,0.42)", zIndex: 1200, display: "flex", alignItems: "center", justifyContent: "center", padding: 12 }}>
-      <div className="modal-enter card" style={{ background: "#fff", width: "min(980px, calc(100vw - 24px))", maxHeight: "min(88vh, calc(100vh - 24px))", borderRadius: 24, boxShadow: "0 28px 60px rgba(2, 6, 23, 0.28)", overflow: "hidden", display: "flex", flexDirection: "column" }}>
-        <div style={{ padding: "18px 22px", borderBottom: "1px solid #e5e7eb", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+    <div style={{ position: "fixed", inset: 0, background: "rgba(23,23,23,0.42)", zIndex: 1200, display: "flex", alignItems: "center", justifyContent: "center", padding: 12 }}>
+      <div className="modal-enter card" style={{ background: "#fff", width: "min(980px, calc(100vw - 24px))", maxHeight: "min(88vh, calc(100vh - 24px))", borderRadius: 24, boxShadow: "0 28px 60px rgba(6,6,6, 0.28)", overflow: "hidden", display: "flex", flexDirection: "column" }}>
+        <div style={{ padding: "18px 22px", borderBottom: "1px solid #e7e7e7", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
           <div>
-            <div style={{ fontSize: 18, fontWeight: 800, color: "#0f172a" }}>AI Optimization Panel</div>
-            <div style={{ fontSize: 11, color: "#64748b", marginTop: 4 }}>Compare your current resume text with AI-optimized suggestions before applying them.</div>
+            <div style={{ fontSize: 18, fontWeight: 800, color: "#171717" }}>AI Optimization Panel</div>
+            <div style={{ fontSize: 11, color: "#727272", marginTop: 4 }}>Compare your current resume text with AI-optimized suggestions before applying them.</div>
           </div>
-          <button onClick={onClose} style={{ width: 36, height: 36, borderRadius: 10, border: "none", background: "#f3f4f6", color: "#64748b", cursor: "pointer", fontSize: 18 }}>×</button>
+          <button onClick={onClose} style={{ width: 36, height: 36, borderRadius: 10, border: "none", background: "#f3f4f6", color: "#727272", cursor: "pointer", fontSize: 18 }}>×</button>
         </div>
 
         <div style={{ padding: 20, overflowY: "auto", display: "flex", flexDirection: "column", gap: 18 }}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 10, borderBottom: "1px solid #e5e7eb", paddingBottom: 14 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10, borderBottom: "1px solid #e7e7e7", paddingBottom: 14 }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                <span style={{ fontSize: 11, fontWeight: 800, color: "#475569", letterSpacing: 0.4 }}>ATS SCORE</span>
+                <span style={{ fontSize: 11, fontWeight: 800, color: "#535353", letterSpacing: 0.4 }}>ATS SCORE</span>
                 <span style={{ fontSize: 20, fontWeight: 900, color: ringColors(resumeScore.overall).text }}>{resumeScore.overall}/100</span>
-                <span style={{ fontSize: 12, color: "#64748b" }}>Current</span>
+                <span style={{ fontSize: 12, color: "#727272" }}>Current</span>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                <span style={{ fontSize: 12, color: "#64748b" }}>Projected</span>
+                <span style={{ fontSize: 12, color: "#727272" }}>Projected</span>
                 <span style={{ fontSize: 20, fontWeight: 900, color: ringColors(projectedScore.overall).text }}>{projectedScore.overall}/100</span>
                 {projectedScore.overall !== resumeScore.overall && (
-                  <span style={{ fontSize: 11, fontWeight: 800, color: projectedScore.overall > resumeScore.overall ? "#15803d" : "#b45309" }}>
+                  <span style={{ fontSize: 11, fontWeight: 800, color: projectedScore.overall > resumeScore.overall ? "#15803d" : "#111111" }}>
                     {projectedScore.overall > resumeScore.overall ? `+${projectedScore.overall - resumeScore.overall}` : `${projectedScore.overall - resumeScore.overall}`}
                   </span>
                 )}
               </div>
             </div>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>
-              <div style={{ fontSize: 12, color: "#64748b" }}>
+              <div style={{ fontSize: 12, color: "#727272" }}>
                 {pendingCount ? "AI optimization notable. Projected score updates from your selected suggestions." : "Select suggestions to preview ATS score impact."}
               </div>
-              <div style={{ fontSize: 12, color: "#64748b", whiteSpace: "nowrap" }}>
-                Selected improvements: <strong style={{ color: "#111827" }}>{pendingCount}</strong>
+              <div style={{ fontSize: 12, color: "#727272", whiteSpace: "nowrap" }}>
+                Selected improvements: <strong style={{ color: "#181818" }}>{pendingCount}</strong>
               </div>
             </div>
           </div>
 
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", paddingBottom: 4 }}>
-            <div style={{ fontSize: 12, color: "#6b7280" }}>
+            <div style={{ fontSize: 12, color: "#727272" }}>
               Apply one by one, or apply all selected suggestions at once.
             </div>
             <button
@@ -1476,12 +1479,12 @@ ${JSON.stringify(payload)}`
                 padding: "8px 14px",
                 borderRadius: 10,
                 border: "none",
-                background: pendingCount === 0 || status !== "done" ? "#e5e7eb" : "linear-gradient(135deg, #6d28d9, #2563eb)",
-                color: pendingCount === 0 || status !== "done" ? "#94a3b8" : "#fff",
+                background: pendingCount === 0 || status !== "done" ? "#e7e7e7" : "linear-gradient(135deg, #111111, #111111)",
+                color: pendingCount === 0 || status !== "done" ? "#a1a1a1" : "#fff",
                 fontSize: 12,
                 fontWeight: 800,
                 cursor: pendingCount === 0 || status !== "done" ? "default" : "pointer",
-                boxShadow: pendingCount === 0 || status !== "done" ? "none" : "0 10px 24px rgba(99, 102, 241, 0.18)",
+                boxShadow: pendingCount === 0 || status !== "done" ? "none" : "0 10px 24px rgba(42,42,42, 0.18)",
                 whiteSpace: "nowrap"
               }}
             >
@@ -1491,9 +1494,9 @@ ${JSON.stringify(payload)}`
 
           {status === "loading" && (
             <div style={{ minHeight: 280, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14 }}>
-              <div style={{ width: 46, height: 46, borderRadius: "50%", border: "4px solid #e5e7eb", borderTopColor: "#7c5cbf", animation: "spin 0.8s linear infinite" }} />
-              <div style={{ fontSize: 14, fontWeight: 700, color: "#475569" }}>Analyzing your resume with AI...</div>
-              <div style={{ fontSize: 11, color: "#94a3b8" }}>Preparing side-by-side improvements for summary, bullets, and awards.</div>
+              <div style={{ width: 46, height: 46, borderRadius: "50%", border: "4px solid #e7e7e7", borderTopColor: "#111111", animation: "spin 0.8s linear infinite" }} />
+              <div style={{ fontSize: 14, fontWeight: 700, color: "#535353" }}>Analyzing your resume with AI...</div>
+              <div style={{ fontSize: 11, color: "#a1a1a1" }}>Preparing side-by-side improvements for summary, bullets, and awards.</div>
               <style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>
             </div>
           )}
@@ -1506,8 +1509,8 @@ ${JSON.stringify(payload)}`
           )}
 
           {status === "done" && !hasSuggestions && (
-            <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 14, padding: "18px 20px", color: "#475569" }}>
-              <div style={{ fontSize: 14, fontWeight: 800, color: "#0f172a", marginBottom: 6 }}>No meaningful rewrites suggested</div>
+            <div style={{ background: "#fafafa", border: "1px solid #e7e7e7", borderRadius: 14, padding: "18px 20px", color: "#535353" }}>
+              <div style={{ fontSize: 14, fontWeight: 800, color: "#171717", marginBottom: 6 }}>No meaningful rewrites suggested</div>
               <div style={{ fontSize: 12, lineHeight: 1.6 }}>Your current summary, bullets, and awards already look close to the optimized version. Try adding more detailed bullets if you want stronger ATS-focused rewrites.</div>
             </div>
           )}
@@ -1519,26 +1522,26 @@ ${JSON.stringify(payload)}`
                   {sectionHeading("Summary", applied.summary ? "Applied" : selected.summary ? "Selected for preview" : "Excluded from preview")}
                   <div style={comparisonCardStyle(applied.summary)}>
                     <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 14 }}>
-                      <div style={{ fontSize: 12, fontWeight: 800, color: "#1f2937" }}>Professional summary</div>
+                      <div style={{ fontSize: 12, fontWeight: 800, color: "#282828" }}>Professional summary</div>
                       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                         {!applied.summary && (
-                          <button onClick={() => toggleSelected("summary")} style={{ padding: "7px 12px", borderRadius: 999, border: `1px solid ${selected.summary ? "#8b5cf6" : "#cbd5e1"}`, background: selected.summary ? "#f5f3ff" : "#fff", color: selected.summary ? "#6d28d9" : "#475569", fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
+                          <button onClick={() => toggleSelected("summary")} style={{ padding: "7px 12px", borderRadius: 999, border: `1px solid ${selected.summary ? "#2a2a2a" : "#d4d4d4"}`, background: selected.summary ? "#f4f4f4" : "#fff", color: selected.summary ? "#111111" : "#535353", fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
                             {selected.summary ? "Included in Preview" : "Include in Preview"}
                           </button>
                         )}
-                        <button onClick={applySummary} disabled={applied.summary} style={{ padding: "7px 12px", borderRadius: 10, border: "none", background: applied.summary ? "#dcfce7" : "#2563eb", color: applied.summary ? "#15803d" : "#fff", fontSize: 11, fontWeight: 800, cursor: applied.summary ? "default" : "pointer" }}>
+                        <button onClick={applySummary} disabled={applied.summary} style={{ padding: "7px 12px", borderRadius: 10, border: "none", background: applied.summary ? "#dcfce7" : "#111111", color: applied.summary ? "#15803d" : "#fff", fontSize: 11, fontWeight: 800, cursor: applied.summary ? "default" : "pointer" }}>
                           {applied.summary ? "Applied" : "Apply Summary"}
                         </button>
                       </div>
                     </div>
                     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 12 }}>
-                      <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 12, padding: 14 }}>
-                        <div style={{ fontSize: 10, fontWeight: 800, color: "#64748b", marginBottom: 8 }}>CURRENT</div>
-                        <div style={{ fontSize: 12, color: "#334155", lineHeight: 1.7 }}>{sourceData.summary || "No summary added yet."}</div>
+                      <div style={{ background: "#fafafa", border: "1px solid #e7e7e7", borderRadius: 12, padding: 14 }}>
+                        <div style={{ fontSize: 10, fontWeight: 800, color: "#727272", marginBottom: 8 }}>CURRENT</div>
+                        <div style={{ fontSize: 12, color: "#3f3f3f", lineHeight: 1.7 }}>{sourceData.summary || "No summary added yet."}</div>
                       </div>
-                      <div style={{ background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 12, padding: 14 }}>
-                        <div style={{ fontSize: 10, fontWeight: 800, color: "#2563eb", marginBottom: 8 }}>AI OPTIMIZED</div>
-                        <div style={{ fontSize: 12, color: "#1e3a8a", lineHeight: 1.7 }}>{result.summary}</div>
+                      <div style={{ background: "#f5f5f5", border: "1px solid #d8d8d8", borderRadius: 12, padding: 14 }}>
+                        <div style={{ fontSize: 10, fontWeight: 800, color: "#111111", marginBottom: 8 }}>AI OPTIMIZED</div>
+                        <div style={{ fontSize: 12, color: "#111111", lineHeight: 1.7 }}>{result.summary}</div>
                       </div>
                     </div>
                   </div>
@@ -1556,30 +1559,30 @@ ${JSON.stringify(payload)}`
                         <div key={key} style={comparisonCardStyle(isApplied)}>
                           <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 14 }}>
                             <div>
-                              <div style={{ fontSize: 13, fontWeight: 800, color: "#111827" }}>{item.role || "Role"}</div>
-                              <div style={{ fontSize: 11, color: "#64748b", marginTop: 3 }}>{item.company || "Company"}</div>
+                              <div style={{ fontSize: 13, fontWeight: 800, color: "#181818" }}>{item.role || "Role"}</div>
+                              <div style={{ fontSize: 11, color: "#727272", marginTop: 3 }}>{item.company || "Company"}</div>
                             </div>
                             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                               {!isApplied && (
-                                <button onClick={() => toggleSelected("experience", key)} style={{ padding: "7px 12px", borderRadius: 999, border: `1px solid ${selected.experience[key] ? "#8b5cf6" : "#cbd5e1"}`, background: selected.experience[key] ? "#f5f3ff" : "#fff", color: selected.experience[key] ? "#6d28d9" : "#475569", fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
+                                <button onClick={() => toggleSelected("experience", key)} style={{ padding: "7px 12px", borderRadius: 999, border: `1px solid ${selected.experience[key] ? "#2a2a2a" : "#d4d4d4"}`, background: selected.experience[key] ? "#f4f4f4" : "#fff", color: selected.experience[key] ? "#111111" : "#535353", fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
                                   {selected.experience[key] ? "Included in Preview" : "Include in Preview"}
                                 </button>
                               )}
-                              <button onClick={() => applyExperience(item)} disabled={isApplied} style={{ padding: "7px 12px", borderRadius: 10, border: "none", background: isApplied ? "#dcfce7" : "#2563eb", color: isApplied ? "#15803d" : "#fff", fontSize: 11, fontWeight: 800, cursor: isApplied ? "default" : "pointer" }}>
+                              <button onClick={() => applyExperience(item)} disabled={isApplied} style={{ padding: "7px 12px", borderRadius: 10, border: "none", background: isApplied ? "#dcfce7" : "#111111", color: isApplied ? "#15803d" : "#fff", fontSize: 11, fontWeight: 800, cursor: isApplied ? "default" : "pointer" }}>
                                 {isApplied ? "Applied" : "Apply Bullets"}
                               </button>
                             </div>
                           </div>
                           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 12 }}>
-                            <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 12, padding: 14 }}>
-                              <div style={{ fontSize: 10, fontWeight: 800, color: "#64748b", marginBottom: 8 }}>CURRENT</div>
-                              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, color: "#334155", lineHeight: 1.75 }}>
+                            <div style={{ background: "#fafafa", border: "1px solid #e7e7e7", borderRadius: 12, padding: 14 }}>
+                              <div style={{ fontSize: 10, fontWeight: 800, color: "#727272", marginBottom: 8 }}>CURRENT</div>
+                              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, color: "#3f3f3f", lineHeight: 1.75 }}>
                                 {item.currentBullets.map((bullet, index) => <li key={index} style={{ marginBottom: 6 }}>{bullet}</li>)}
                               </ul>
                             </div>
-                            <div style={{ background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 12, padding: 14 }}>
-                              <div style={{ fontSize: 10, fontWeight: 800, color: "#2563eb", marginBottom: 8 }}>AI OPTIMIZED</div>
-                              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, color: "#1e3a8a", lineHeight: 1.75 }}>
+                            <div style={{ background: "#f5f5f5", border: "1px solid #d8d8d8", borderRadius: 12, padding: 14 }}>
+                              <div style={{ fontSize: 10, fontWeight: 800, color: "#111111", marginBottom: 8 }}>AI OPTIMIZED</div>
+                              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, color: "#111111", lineHeight: 1.75 }}>
                                 {item.optimizedBullets.map((bullet, index) => <li key={index} style={{ marginBottom: 6 }}>{bullet}</li>)}
                               </ul>
                             </div>
@@ -1601,28 +1604,28 @@ ${JSON.stringify(payload)}`
                       return (
                         <div key={key} style={comparisonCardStyle(isApplied)}>
                           <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 14 }}>
-                            <div style={{ fontSize: 13, fontWeight: 800, color: "#111827" }}>{item.name}</div>
+                            <div style={{ fontSize: 13, fontWeight: 800, color: "#181818" }}>{item.name}</div>
                             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                               {!isApplied && (
-                                <button onClick={() => toggleSelected("projects", key)} style={{ padding: "7px 12px", borderRadius: 999, border: `1px solid ${selected.projects[key] ? "#8b5cf6" : "#cbd5e1"}`, background: selected.projects[key] ? "#f5f3ff" : "#fff", color: selected.projects[key] ? "#6d28d9" : "#475569", fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
+                                <button onClick={() => toggleSelected("projects", key)} style={{ padding: "7px 12px", borderRadius: 999, border: `1px solid ${selected.projects[key] ? "#2a2a2a" : "#d4d4d4"}`, background: selected.projects[key] ? "#f4f4f4" : "#fff", color: selected.projects[key] ? "#111111" : "#535353", fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
                                   {selected.projects[key] ? "Included in Preview" : "Include in Preview"}
                                 </button>
                               )}
-                              <button onClick={() => applyProject(item)} disabled={isApplied} style={{ padding: "7px 12px", borderRadius: 10, border: "none", background: isApplied ? "#dcfce7" : "#2563eb", color: isApplied ? "#15803d" : "#fff", fontSize: 11, fontWeight: 800, cursor: isApplied ? "default" : "pointer" }}>
+                              <button onClick={() => applyProject(item)} disabled={isApplied} style={{ padding: "7px 12px", borderRadius: 10, border: "none", background: isApplied ? "#dcfce7" : "#111111", color: isApplied ? "#15803d" : "#fff", fontSize: 11, fontWeight: 800, cursor: isApplied ? "default" : "pointer" }}>
                                 {isApplied ? "Applied" : "Apply Bullets"}
                               </button>
                             </div>
                           </div>
                           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 12 }}>
-                            <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 12, padding: 14 }}>
-                              <div style={{ fontSize: 10, fontWeight: 800, color: "#64748b", marginBottom: 8 }}>CURRENT</div>
-                              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, color: "#334155", lineHeight: 1.75 }}>
+                            <div style={{ background: "#fafafa", border: "1px solid #e7e7e7", borderRadius: 12, padding: 14 }}>
+                              <div style={{ fontSize: 10, fontWeight: 800, color: "#727272", marginBottom: 8 }}>CURRENT</div>
+                              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, color: "#3f3f3f", lineHeight: 1.75 }}>
                                 {item.currentBullets.map((bullet, index) => <li key={index} style={{ marginBottom: 6 }}>{bullet}</li>)}
                               </ul>
                             </div>
-                            <div style={{ background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 12, padding: 14 }}>
-                              <div style={{ fontSize: 10, fontWeight: 800, color: "#2563eb", marginBottom: 8 }}>AI OPTIMIZED</div>
-                              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, color: "#1e3a8a", lineHeight: 1.75 }}>
+                            <div style={{ background: "#f5f5f5", border: "1px solid #d8d8d8", borderRadius: 12, padding: 14 }}>
+                              <div style={{ fontSize: 10, fontWeight: 800, color: "#111111", marginBottom: 8 }}>AI OPTIMIZED</div>
+                              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, color: "#111111", lineHeight: 1.75 }}>
                                 {item.optimizedBullets.map((bullet, index) => <li key={index} style={{ marginBottom: 6 }}>{bullet}</li>)}
                               </ul>
                             </div>
@@ -1644,26 +1647,26 @@ ${JSON.stringify(payload)}`
                       return (
                         <div key={key} style={comparisonCardStyle(isApplied)}>
                           <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 14 }}>
-                            <div style={{ fontSize: 13, fontWeight: 800, color: "#111827" }}>Achievement title refinement</div>
+                            <div style={{ fontSize: 13, fontWeight: 800, color: "#181818" }}>Achievement title refinement</div>
                             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                               {!isApplied && (
-                                <button onClick={() => toggleSelected("achievements", key)} style={{ padding: "7px 12px", borderRadius: 999, border: `1px solid ${selected.achievements[key] ? "#8b5cf6" : "#cbd5e1"}`, background: selected.achievements[key] ? "#f5f3ff" : "#fff", color: selected.achievements[key] ? "#6d28d9" : "#475569", fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
+                                <button onClick={() => toggleSelected("achievements", key)} style={{ padding: "7px 12px", borderRadius: 999, border: `1px solid ${selected.achievements[key] ? "#2a2a2a" : "#d4d4d4"}`, background: selected.achievements[key] ? "#f4f4f4" : "#fff", color: selected.achievements[key] ? "#111111" : "#535353", fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
                                   {selected.achievements[key] ? "Included in Preview" : "Include in Preview"}
                                 </button>
                               )}
-                              <button onClick={() => applyAchievement(item)} disabled={isApplied} style={{ padding: "7px 12px", borderRadius: 10, border: "none", background: isApplied ? "#dcfce7" : "#2563eb", color: isApplied ? "#15803d" : "#fff", fontSize: 11, fontWeight: 800, cursor: isApplied ? "default" : "pointer" }}>
+                              <button onClick={() => applyAchievement(item)} disabled={isApplied} style={{ padding: "7px 12px", borderRadius: 10, border: "none", background: isApplied ? "#dcfce7" : "#111111", color: isApplied ? "#15803d" : "#fff", fontSize: 11, fontWeight: 800, cursor: isApplied ? "default" : "pointer" }}>
                                 {isApplied ? "Applied" : "Apply Title"}
                               </button>
                             </div>
                           </div>
                           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 12 }}>
-                            <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 12, padding: 14 }}>
-                              <div style={{ fontSize: 10, fontWeight: 800, color: "#64748b", marginBottom: 8 }}>CURRENT</div>
-                              <div style={{ fontSize: 12, color: "#334155", lineHeight: 1.7 }}>{item.currentTitle}</div>
+                            <div style={{ background: "#fafafa", border: "1px solid #e7e7e7", borderRadius: 12, padding: 14 }}>
+                              <div style={{ fontSize: 10, fontWeight: 800, color: "#727272", marginBottom: 8 }}>CURRENT</div>
+                              <div style={{ fontSize: 12, color: "#3f3f3f", lineHeight: 1.7 }}>{item.currentTitle}</div>
                             </div>
-                            <div style={{ background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 12, padding: 14 }}>
-                              <div style={{ fontSize: 10, fontWeight: 800, color: "#2563eb", marginBottom: 8 }}>AI OPTIMIZED</div>
-                              <div style={{ fontSize: 12, color: "#1e3a8a", lineHeight: 1.7 }}>{item.optimizedTitle}</div>
+                            <div style={{ background: "#f5f5f5", border: "1px solid #d8d8d8", borderRadius: 12, padding: 14 }}>
+                              <div style={{ fontSize: 10, fontWeight: 800, color: "#111111", marginBottom: 8 }}>AI OPTIMIZED</div>
+                              <div style={{ fontSize: 12, color: "#111111", lineHeight: 1.7 }}>{item.optimizedTitle}</div>
                             </div>
                           </div>
                         </div>
@@ -1732,7 +1735,7 @@ function JDAnalyzerModal({ onClose, data, setData, jdState, setJdState, jdScore,
   const countWords = (value = "") => value.trim().split(/\s+/).filter(Boolean).length;
   const ringColors = (score) => {
     if (score >= 80) return { fg: "#16a34a", bg: "#bbf7d0", text: "#166534" };
-    if (score >= 60) return { fg: "#f59e0b", bg: "#fde68a", text: "#92400e" };
+    if (score >= 60) return { fg: "#111111", bg: "#a8a8a8", text: "#111111" };
     return { fg: "#ef4444", bg: "#fecaca", text: "#991b1b" };
   };
   const RingScore = ({ score = 0, tone = "blue", label = "SCORE" }) => {
@@ -2164,7 +2167,7 @@ function JDAnalyzerModal({ onClose, data, setData, jdState, setJdState, jdScore,
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: "llama-3.1-8b-instant", temperature: 0.1, max_tokens: 4000,
+          ...AI_OPTIONS, temperature: 0.1, max_tokens: 4000,
           response_format: { type: "json_object" },
           messages: [
             {
@@ -2418,24 +2421,24 @@ Rules:
   const everythingApplied = recommendationsApplied || (!!analysis && (allAdded || !skillReadyMissing.length) && allOptimizationsApplied);
   const wordCount = jdText.trim().split(/\s+/).filter(Boolean).length;
 
-  const impColor = (imp) => imp === "high" ? { c: "#dc2626", bg: "#fef2f2" } : imp === "medium" ? { c: "#b45309", bg: "#fffbeb" } : { c: "#6b7688", bg: "#f3f4f6" };
-  const scoreColor = (s) => s >= 75 ? { c: "#15803d", bg: "#f0fdf4", bar: "#22c55e" } : s >= 50 ? { c: "#b45309", bg: "#fffbeb", bar: "#f59e0b" } : { c: "#dc2626", bg: "#fef2f2", bar: "#ef4444" };
+  const impColor = (imp) => imp === "high" ? { c: "#dc2626", bg: "#fef2f2" } : imp === "medium" ? { c: "#111111", bg: "#fbfbfb" } : { c: "#757575", bg: "#f3f4f6" };
+  const scoreColor = (s) => s >= 75 ? { c: "#15803d", bg: "#f0fdf4", bar: "#22c55e" } : s >= 50 ? { c: "#111111", bg: "#fbfbfb", bar: "#111111" } : { c: "#dc2626", bg: "#fef2f2", bar: "#ef4444" };
 
   const guideContent = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 18, color: "#475569", fontSize: 12, lineHeight: 1.6 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 18, color: "#535353", fontSize: 12, lineHeight: 1.6 }}>
       {/* Why Use This Tool? */}
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        <div style={{ fontSize: 14, fontWeight: 700, color: "#0f172a", display: "flex", alignItems: "center", gap: 8 }}>
+        <div style={{ fontSize: 14, fontWeight: 700, color: "#171717", display: "flex", alignItems: "center", gap: 8 }}>
           Why Use This Tool?
         </div>
-        <div style={{ fontSize: 12, color: "#64748b", lineHeight: 1.5, paddingLeft: 26 }}>
+        <div style={{ fontSize: 12, color: "#727272", lineHeight: 1.5, paddingLeft: 26 }}>
           The JD Analyzer compares your resume against a job description and identifies skill gaps. Get instant insights on how well your qualifications match the position.
         </div>
       </div>
 
       {/* What You'll Get */}
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        <div style={{ fontSize: 14, fontWeight: 700, color: "#0f172a", display: "flex", alignItems: "center", gap: 8 }}>
+        <div style={{ fontSize: 14, fontWeight: 700, color: "#171717", display: "flex", alignItems: "center", gap: 8 }}>
           <span style={{ fontSize: 18 }}>✨</span>
           What You'll Get:
         </div>
@@ -2443,29 +2446,29 @@ Rules:
           <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
             <span style={{ fontSize: 16, minWidth: 22 }}>📊</span>
             <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-              <div style={{ fontWeight: 600, color: "#0f172a" }}>Match Score</div>
-              <div style={{ fontSize: 11, color: "#64748b" }}>Percentage match between your resume and job description</div>
+              <div style={{ fontWeight: 600, color: "#171717" }}>Match Score</div>
+              <div style={{ fontSize: 11, color: "#727272" }}>Percentage match between your resume and job description</div>
             </div>
           </div>
           <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
             <span style={{ fontSize: 16, minWidth: 22 }}>✅</span>
             <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-              <div style={{ fontWeight: 600, color: "#0f172a" }}>Matched Keywords</div>
-              <div style={{ fontSize: 11, color: "#64748b" }}>Skills and keywords your resume already covers</div>
+              <div style={{ fontWeight: 600, color: "#171717" }}>Matched Keywords</div>
+              <div style={{ fontSize: 11, color: "#727272" }}>Skills and keywords your resume already covers</div>
             </div>
           </div>
           <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
             <span style={{ fontSize: 16, minWidth: 22 }}>⚠️</span>
             <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-              <div style={{ fontWeight: 600, color: "#0f172a" }}>Missing Keywords</div>
-              <div style={{ fontSize: 11, color: "#64748b" }}>Critical skills mentioned in the JD but not in your resume</div>
+              <div style={{ fontWeight: 600, color: "#171717" }}>Missing Keywords</div>
+              <div style={{ fontSize: 11, color: "#727272" }}>Critical skills mentioned in the JD but not in your resume</div>
             </div>
           </div>
           <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
             <span style={{ fontSize: 16, minWidth: 22 }}>💡</span>
             <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-              <div style={{ fontWeight: 600, color: "#0f172a" }}>Smart Tips</div>
-              <div style={{ fontSize: 11, color: "#64748b" }}>AI-powered recommendations to improve your match score</div>
+              <div style={{ fontWeight: 600, color: "#171717" }}>Smart Tips</div>
+              <div style={{ fontSize: 11, color: "#727272" }}>AI-powered recommendations to improve your match score</div>
             </div>
           </div>
         </div>
@@ -2473,36 +2476,36 @@ Rules:
 
       {/* How to Use */}
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        <div style={{ fontSize: 14, fontWeight: 700, color: "#0f172a", display: "flex", alignItems: "center", gap: 8 }}>
+        <div style={{ fontSize: 14, fontWeight: 700, color: "#171717", display: "flex", alignItems: "center", gap: 8 }}>
           <span style={{ fontSize: 18 }}>📋</span>
           How to Use:
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 8, paddingLeft: 26 }}>
           <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
-            <div style={{ width: 22, height: 22, background: "#3b82f6", color: "white", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: 11, minWidth: 22 }}>1</div>
+            <div style={{ width: 22, height: 22, background: "#111111", color: "white", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: 11, minWidth: 22 }}>1</div>
             <div style={{ fontSize: 11, paddingTop: 2 }}>Find the job posting and copy the full job description</div>
           </div>
           <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
-            <div style={{ width: 22, height: 22, background: "#3b82f6", color: "white", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: 11, minWidth: 22 }}>2</div>
+            <div style={{ width: 22, height: 22, background: "#111111", color: "white", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: 11, minWidth: 22 }}>2</div>
             <div style={{ fontSize: 11, paddingTop: 2 }}>Paste it in the text area on the left side</div>
           </div>
           <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
-            <div style={{ width: 22, height: 22, background: "#3b82f6", color: "white", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: 11, minWidth: 22 }}>3</div>
+            <div style={{ width: 22, height: 22, background: "#111111", color: "white", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: 11, minWidth: 22 }}>3</div>
             <div style={{ fontSize: 11, paddingTop: 2 }}>Click the "Analyze Job Match" button</div>
           </div>
           <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
-            <div style={{ width: 22, height: 22, background: "#3b82f6", color: "white", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: 11, minWidth: 22 }}>4</div>
+            <div style={{ width: 22, height: 22, background: "#111111", color: "white", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: 11, minWidth: 22 }}>4</div>
             <div style={{ fontSize: 11, paddingTop: 2 }}>Review results and update your resume accordingly</div>
           </div>
         </div>
       </div>
 
       {/* Pro Tip */}
-      <div style={{ background: "#fef08a", border: "1px solid #facc15", borderRadius: 12, padding: "10px 12px", display: "flex", gap: 10 }}>
+      <div style={{ background: "#a9a9a9", border: "1px solid #111111", borderRadius: 12, padding: "10px 12px", display: "flex", gap: 10 }}>
         <span style={{ fontSize: 16, minWidth: 18 }}>⭐</span>
         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          <div style={{ fontWeight: 600, color: "#714819", fontSize: 11 }}>Pro Tip</div>
-          <div style={{ fontSize: 11, color: "#854d0e", lineHeight: 1.4 }}>Focus on adding the missing keywords naturally throughout your resume. Avoid keyword stuffing—hiring managers and ATS systems value quality over quantity.</div>
+          <div style={{ fontWeight: 600, color: "#111111", fontSize: 11 }}>Pro Tip</div>
+          <div style={{ fontSize: 11, color: "#111111", lineHeight: 1.4 }}>Focus on adding the missing keywords naturally throughout your resume. Avoid keyword stuffing—hiring managers and ATS systems value quality over quantity.</div>
         </div>
       </div>
     </div>
@@ -2512,11 +2515,11 @@ Rules:
 
   if (showPageSetup) {
     return (
-      <div className="jd-page-setup" style={{ display: "flex", flexDirection: "column", gap: 14, padding: 18, background: "rgba(255,255,255,0.88)", border: "1px solid rgba(226,232,240,0.95)", borderRadius: 18, boxShadow: "0 18px 40px rgba(15,23,42,0.06)" }}>
+      <div className="jd-page-setup" style={{ display: "flex", flexDirection: "column", gap: 14, padding: 18, background: "rgba(255,255,255,0.88)", border: "1px solid rgba(231,231,231,0.95)", borderRadius: 18, boxShadow: "0 18px 40px rgba(23,23,23,0.06)" }}>
         <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 14 }}>
           <div>
-            <div style={{ fontSize: 15, fontWeight: 800, color: "#0f172a", marginBottom: 4 }}>Paste Job Description</div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5, lineHeight: 1.45, color: "#64748b", maxWidth: 520 }}>
+            <div style={{ fontSize: 15, fontWeight: 800, color: "#171717", marginBottom: 4 }}>Paste Job Description</div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5, lineHeight: 1.45, color: "#727272", maxWidth: 520 }}>
               <div>• Find missing keywords</div>
               <div>• See your job match</div>
               <div>• Get resume suggestions</div>
@@ -2527,11 +2530,11 @@ Rules:
           value={jdText}
           onChange={e => setJdState(prev => ({ ...prev, text: e.target.value }))}
           placeholder="Paste the full job description here..."
-          style={{ minHeight: 120, maxHeight: 160, padding: 14, border: "1.5px solid #e5e7eb", borderRadius: 14, resize: "none", fontSize: 12, lineHeight: 1.6, fontFamily: "'Segoe UI', sans-serif", outline: "none", color: "#1a1a1a", background: "#fff", boxShadow: "inset 0 1px 2px rgba(15,23,42,0.04)" }}
+          style={{ minHeight: 120, maxHeight: 160, padding: 14, border: "1.5px solid #e7e7e7", borderRadius: 14, resize: "none", fontSize: 12, lineHeight: 1.6, fontFamily: "'Faculty Glyphic', 'Segoe UI', system-ui, sans-serif", outline: "none", color: "#1a1a1a", background: "#fff", boxShadow: "inset 0 1px 2px rgba(23,23,23,0.04)" }}
         />
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-          <div style={{ fontSize: 10.5, color: "#94a3b8" }}>{wordCount} words</div>
-          <button onClick={analyze} disabled={status === "analyzing"} style={{ minWidth: 220, padding: "12px 18px", background: status === "analyzing" ? "#bba8e3" : "linear-gradient(135deg, #7c5cbf, #6b4db0)", color: "#fff", border: "none", borderRadius: 12, fontSize: 13, fontWeight: 800, cursor: status === "analyzing" ? "wait" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, transition: "all 0.2s", boxShadow: "0 10px 24px rgba(107, 77, 176, 0.18)" }}>
+          <div style={{ fontSize: 10.5, color: "#a1a1a1" }}>{wordCount} words</div>
+          <button onClick={analyze} disabled={status === "analyzing"} style={{ minWidth: 220, padding: "12px 18px", background: status === "analyzing" ? "#ababab" : "linear-gradient(135deg, #111111, #111111)", color: "#fff", border: "none", borderRadius: 12, fontSize: 13, fontWeight: 800, cursor: status === "analyzing" ? "wait" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, transition: "all 0.2s", boxShadow: "0 10px 24px rgba(17,17,17, 0.18)" }}>
             {status === "analyzing" ? <><span style={{ animation: "spin 1s linear infinite", display: "inline-block" }}>⚙️</span> Analyzing...</> : <>Analyze Job Match</>}
           </button>
         </div>
@@ -2541,27 +2544,27 @@ Rules:
   }
 
   return (
-      <div className={`jd-modal-inner ${pageMode ? "jd-page-analyzer" : ""}`} style={{ width: "100%", height: "100%", background: pageMode ? "transparent" : "#fff", borderRadius: pageMode ? 0 : 16, boxShadow: pageMode ? "none" : "0 8px 24px rgba(15,23,42,0.08)", display: "flex", flexDirection: "column", overflow: pageMode ? "visible" : "hidden", border: "none" }}>
-        <div className={`jd-analyzer-topbar ${pageMode ? "jd-analyzer-topbar-page" : ""}`} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: pageMode ? "0 0 14px" : "16px 20px", borderBottom: pageMode ? "none" : "1px solid #e5e7eb", background: "transparent" }}>
+      <div className={`jd-modal-inner ${pageMode ? "jd-page-analyzer" : ""}`} style={{ width: "100%", height: "100%", background: pageMode ? "transparent" : "#fff", borderRadius: pageMode ? 0 : 16, boxShadow: pageMode ? "none" : "0 8px 24px rgba(23,23,23,0.08)", display: "flex", flexDirection: "column", overflow: pageMode ? "visible" : "hidden", border: "none" }}>
+        <div className={`jd-analyzer-topbar ${pageMode ? "jd-analyzer-topbar-page" : ""}`} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: pageMode ? "0 0 14px" : "16px 20px", borderBottom: pageMode ? "none" : "1px solid #e7e7e7", background: "transparent" }}>
           <div className="jd-analyzer-title" style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            {!pageMode && <div><div style={{ fontSize: 16, fontWeight: 800, color: "#0f172a" }}>Job Description Analyzer</div><div style={{ fontSize: 11, color: "#94a3b8" }}>Paste a JD to find missing keywords and boost your ATS score</div></div>}
+            {!pageMode && <div><div style={{ fontSize: 16, fontWeight: 800, color: "#171717" }}>Job Description Analyzer</div><div style={{ fontSize: 11, color: "#a1a1a1" }}>Paste a JD to find missing keywords and boost your ATS score</div></div>}
           </div>
           <div className="jd-analyzer-actions" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <button className="jd-analyzer-guide-btn" onClick={() => setShowGuide(s => !s)} style={{ display: "none", padding: "6px 12px", border: "1px solid #e5e7eb", background: showGuide ? "#eef2ff" : "#ffffff", borderRadius: 8, cursor: "pointer", fontSize: 11, fontWeight: 700, color: showGuide ? "#4338ca" : "#475569" }}>
+            <button className="jd-analyzer-guide-btn" onClick={() => setShowGuide(s => !s)} style={{ display: "none", padding: "6px 12px", border: "1px solid #e7e7e7", background: showGuide ? "#f2f2f2" : "#ffffff", borderRadius: 8, cursor: "pointer", fontSize: 11, fontWeight: 700, color: showGuide ? "#111111" : "#535353" }}>
               {guideRead ? "Guide ✓" : "Why this tool?"}
             </button>
-            <button onClick={onClose} style={{ width: 32, height: 32, border: "none", background: "#f3f4f6", borderRadius: 8, cursor: "pointer", fontSize: 16, color: "#94a3b8", display: pageMode ? "none" : "flex", alignItems: "center", justifyContent: "center" }}>✕</button>
+            <button onClick={onClose} style={{ width: 32, height: 32, border: "none", background: "#f3f4f6", borderRadius: 8, cursor: "pointer", fontSize: 16, color: "#a1a1a1", display: pageMode ? "none" : "flex", alignItems: "center", justifyContent: "center" }}>✕</button>
           </div>
         </div>
 
         {/* Body — Two Panels */}
         <div className={`jd-modal-body ${pageMode ? "jd-page-analyzer-body" : ""}`} style={{ display: "flex", flex: 1, overflow: pageMode ? "visible" : "hidden", flexDirection: pageMode ? "column" : "row", background: pageMode ? "transparent" : "#fff", minHeight: 0 }}>
           {/* LEFT — JD Input */}
-          <div className={`jd-modal-left ${pageMode ? "jd-page-input" : ""}`} style={{ width: pageMode ? 0 : 300, flexShrink: 0, borderRight: pageMode ? "none" : "1px solid #e5e7eb", borderBottom: pageMode ? "none" : "none", padding: pageMode ? 0 : 20, display: pageMode ? "none" : "flex", flexDirection: "column", gap: 12, background: pageMode ? "#fcfbff" : "#fafbfc" }}>
-            <label style={{ fontSize: pageMode ? 13 : 12, fontWeight: 700, color: "#374151" }}>Paste Job Description</label>
-            <textarea value={jdText} onChange={e => setJdState(prev => ({ ...prev, text: e.target.value }))} placeholder="Paste the full job description here..." style={{ flex: pageMode ? "0 0 auto" : 1, minHeight: pageMode ? 148 : 260, maxHeight: pageMode ? 190 : "none", padding: 14, border: "1.5px solid #e5e7eb", borderRadius: 14, resize: "none", fontSize: 12, lineHeight: 1.6, fontFamily: "'Segoe UI', sans-serif", outline: "none", color: "#1a1a1a", background: "#fff", boxShadow: "inset 0 1px 2px rgba(15,23,42,0.04)" }} />
-            <div style={{ fontSize: 10, color: "#94a3b8" }}>{wordCount} words</div>
-            <button onClick={analyze} disabled={status === "analyzing"} style={{ padding: pageMode ? "12px 0" : "11px 0", background: status === "analyzing" ? "#bba8e3" : "linear-gradient(135deg, #7c5cbf, #6b4db0)", color: "#fff", border: "none", borderRadius: 12, fontSize: 13, fontWeight: 700, cursor: status === "analyzing" ? "wait" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, transition: "all 0.2s", boxShadow: pageMode ? "0 10px 24px rgba(107, 77, 176, 0.18)" : "0 2px 8px rgba(107, 77, 176, 0.2)" }}>
+          <div className={`jd-modal-left ${pageMode ? "jd-page-input" : ""}`} style={{ width: pageMode ? 0 : 300, flexShrink: 0, borderRight: pageMode ? "none" : "1px solid #e7e7e7", borderBottom: pageMode ? "none" : "none", padding: pageMode ? 0 : 20, display: pageMode ? "none" : "flex", flexDirection: "column", gap: 12, background: pageMode ? "#fcfcfc" : "#fafbfc" }}>
+            <label style={{ fontSize: pageMode ? 13 : 12, fontWeight: 700, color: "#404040" }}>Paste Job Description</label>
+            <textarea value={jdText} onChange={e => setJdState(prev => ({ ...prev, text: e.target.value }))} placeholder="Paste the full job description here..." style={{ flex: pageMode ? "0 0 auto" : 1, minHeight: pageMode ? 148 : 260, maxHeight: pageMode ? 190 : "none", padding: 14, border: "1.5px solid #e7e7e7", borderRadius: 14, resize: "none", fontSize: 12, lineHeight: 1.6, fontFamily: "'Faculty Glyphic', 'Segoe UI', system-ui, sans-serif", outline: "none", color: "#1a1a1a", background: "#fff", boxShadow: "inset 0 1px 2px rgba(23,23,23,0.04)" }} />
+            <div style={{ fontSize: 10, color: "#a1a1a1" }}>{wordCount} words</div>
+            <button onClick={analyze} disabled={status === "analyzing"} style={{ padding: pageMode ? "12px 0" : "11px 0", background: status === "analyzing" ? "#ababab" : "linear-gradient(135deg, #111111, #111111)", color: "#fff", border: "none", borderRadius: 12, fontSize: 13, fontWeight: 700, cursor: status === "analyzing" ? "wait" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, transition: "all 0.2s", boxShadow: pageMode ? "0 10px 24px rgba(17,17,17, 0.18)" : "0 2px 8px rgba(17,17,17, 0.2)" }}>
               {status === "analyzing" ? <><span style={{ animation: "spin 1s linear infinite", display: "inline-block" }}>⚙️</span> Analyzing...</> : <>Analyze Job Match</>}
             </button>
             {errorMsg && <div style={{ fontSize: 11, color: "#dc2626", background: "#fef2f2", padding: "8px 12px", borderRadius: 8 }}>❌ {errorMsg}</div>}
@@ -2570,38 +2573,38 @@ Rules:
           {/* RIGHT — Results */}
           <div className={`jd-modal-right ${pageMode ? "jd-page-results" : ""}`} style={{ flex: 1, overflowY: pageMode ? "visible" : "auto", padding: pageMode ? "0 4px 18px 0" : 20, position: "relative", background: "transparent", minHeight: 0, height: "auto" }}>
             {showGuide && (
-              <div style={{ position: "absolute", inset: 12, background: "#ffffff", border: "1px solid #e5e7eb", borderRadius: 12, padding: 16, overflowY: "auto", zIndex: 5, boxShadow: "0 10px 30px rgba(0,0,0,0.12)" }}>
+              <div style={{ position: "absolute", inset: 12, background: "#ffffff", border: "1px solid #e7e7e7", borderRadius: 12, padding: 16, overflowY: "auto", zIndex: 5, boxShadow: "0 10px 30px rgba(0,0,0,0.12)" }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
-                  <div style={{ fontSize: 13, fontWeight: 800, color: "#0f172a" }}>Guide</div>
+                  <div style={{ fontSize: 13, fontWeight: 800, color: "#171717" }}>Guide</div>
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <button onClick={() => { setGuideRead(true); setShowGuide(false); }} style={{ padding: "5px 10px", border: "1px solid #d1fae5", background: "#ecfdf3", borderRadius: 8, cursor: "pointer", fontSize: 10, fontWeight: 700, color: "#15803d" }}>
                       Mark as Read
                     </button>
-                    <button onClick={() => setShowGuide(false)} style={{ width: 28, height: 28, border: "none", background: "#f3f4f6", borderRadius: 8, cursor: "pointer", fontSize: 14, color: "#94a3b8", display: "flex", alignItems: "center", justifyContent: "center" }}>✕</button>
+                    <button onClick={() => setShowGuide(false)} style={{ width: 28, height: 28, border: "none", background: "#f3f4f6", borderRadius: 8, cursor: "pointer", fontSize: 14, color: "#a1a1a1", display: "flex", alignItems: "center", justifyContent: "center" }}>✕</button>
                   </div>
                 </div>
                 {guideContent}
               </div>
             )}
             {showScoreExplainer && (
-              <div style={{ position: "absolute", inset: 12, background: "#ffffff", border: "1px solid #e5e7eb", borderRadius: 12, padding: 18, overflowY: "auto", zIndex: 6, boxShadow: "0 14px 34px rgba(15,23,42,0.16)" }}>
+              <div style={{ position: "absolute", inset: 12, background: "#ffffff", border: "1px solid #e7e7e7", borderRadius: 12, padding: 18, overflowY: "auto", zIndex: 6, boxShadow: "0 14px 34px rgba(23,23,23,0.16)" }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
                   <div>
-                    <div style={{ fontSize: 15, fontWeight: 800, color: "#0f172a" }}>How Scoring Works</div>
-                    <div style={{ fontSize: 11, color: "#64748b", marginTop: 3 }}>These are the exact factors and weights used for the JD match score.</div>
+                    <div style={{ fontSize: 15, fontWeight: 800, color: "#171717" }}>How Scoring Works</div>
+                    <div style={{ fontSize: 11, color: "#727272", marginTop: 3 }}>These are the exact factors and weights used for the JD match score.</div>
                   </div>
-                  <button onClick={() => setShowScoreExplainer(false)} style={{ width: 30, height: 30, border: "none", background: "#f3f4f6", borderRadius: 8, cursor: "pointer", fontSize: 14, color: "#94a3b8" }}>×</button>
+                  <button onClick={() => setShowScoreExplainer(false)} style={{ width: 30, height: 30, border: "none", background: "#f3f4f6", borderRadius: 8, cursor: "pointer", fontSize: 14, color: "#a1a1a1" }}>×</button>
                 </div>
 
                 <div style={{ display: "grid", gap: 18 }}>
                   <div>
-                    <div style={{ fontSize: 12, fontWeight: 800, color: "#0f172a", marginBottom: 8 }}>JD Score Weights</div>
-                    <div style={{ border: "1px solid #e5e7eb", borderRadius: 12, overflow: "hidden" }}>
+                    <div style={{ fontSize: 12, fontWeight: 800, color: "#171717", marginBottom: 8 }}>JD Score Weights</div>
+                    <div style={{ border: "1px solid #e7e7e7", borderRadius: 12, overflow: "hidden" }}>
                       {jdScoreWeights.map(([label, internal, weight], index) => (
-                        <div key={label} className="jd-score-weight-row" style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr 80px", gap: 10, padding: "10px 12px", background: index % 2 ? "#fff" : "#f8fafc", borderTop: index ? "1px solid #e5e7eb" : "none", fontSize: 11.5, color: "#334155" }}>
-                          <strong style={{ color: "#0f172a" }}>{label}</strong>
+                        <div key={label} className="jd-score-weight-row" style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr 80px", gap: 10, padding: "10px 12px", background: index % 2 ? "#fff" : "#fafafa", borderTop: index ? "1px solid #e7e7e7" : "none", fontSize: 11.5, color: "#3f3f3f" }}>
+                          <strong style={{ color: "#171717" }}>{label}</strong>
                           <span>{internal}</span>
-                          <span style={{ fontWeight: 800, color: "#1d4ed8" }}>{weight}</span>
+                          <span style={{ fontWeight: 800, color: "#111111" }}>{weight}</span>
                         </div>
                       ))}
                     </div>
@@ -2609,19 +2612,19 @@ Rules:
 
                   <div className="jd-score-explainer-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
                     <div>
-                      <div style={{ fontSize: 12, fontWeight: 800, color: "#0f172a", marginBottom: 8 }}>JD Requirement Weight</div>
-                      <div style={{ border: "1px solid #e5e7eb", borderRadius: 12, overflow: "hidden" }}>
+                      <div style={{ fontSize: 12, fontWeight: 800, color: "#171717", marginBottom: 8 }}>JD Requirement Weight</div>
+                      <div style={{ border: "1px solid #e7e7e7", borderRadius: 12, overflow: "hidden" }}>
                         {jdImportanceWeights.map(([label, weight], index) => (
-                          <div key={label} className="jd-importance-row" style={{ display: "grid", gridTemplateColumns: "1fr 70px", gap: 10, padding: "10px 12px", background: index % 2 ? "#fff" : "#f8fafc", borderTop: index ? "1px solid #e5e7eb" : "none", fontSize: 11.5 }}>
-                            <strong style={{ color: "#0f172a" }}>{label}</strong>
-                            <span style={{ fontWeight: 800, color: "#1d4ed8" }}>{weight}</span>
+                          <div key={label} className="jd-importance-row" style={{ display: "grid", gridTemplateColumns: "1fr 70px", gap: 10, padding: "10px 12px", background: index % 2 ? "#fff" : "#fafafa", borderTop: index ? "1px solid #e7e7e7" : "none", fontSize: 11.5 }}>
+                            <strong style={{ color: "#171717" }}>{label}</strong>
+                            <span style={{ fontWeight: 800, color: "#111111" }}>{weight}</span>
                           </div>
                         ))}
                       </div>
                     </div>
-                    <div style={{ border: "1px solid #e5e7eb", borderRadius: 12, padding: 12, background: "#f8fafc" }}>
-                      <div style={{ fontSize: 12, fontWeight: 800, color: "#0f172a", marginBottom: 8 }}>Production Model</div>
-                      <div style={{ fontSize: 11.5, color: "#475569", lineHeight: 1.6 }}>
+                    <div style={{ border: "1px solid #e7e7e7", borderRadius: 12, padding: 12, background: "#fafafa" }}>
+                      <div style={{ fontSize: 12, fontWeight: 800, color: "#171717", marginBottom: 8 }}>Production Model</div>
+                      <div style={{ fontSize: 11.5, color: "#535353", lineHeight: 1.6 }}>
                         The public JD score now shows 4 clearer factors focused on keyword match, title alignment, related terminology, and critical requirement coverage.
                       </div>
                     </div>
@@ -2631,20 +2634,20 @@ Rules:
               </div>
             )}
             {status === "idle" && (
-              <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", height: "100%", gap: 10, textAlign: "center", color: "#94a3b8" }}>
-                <div style={{ width: 70, height: 70, borderRadius: "50%", background: "#f1f5f9", display: "flex", alignItems: "center", justifyContent: "center" }}>
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", height: "100%", gap: 10, textAlign: "center", color: "#a1a1a1" }}>
+                <div style={{ width: 70, height: 70, borderRadius: "50%", background: "#f4f4f4", display: "flex", alignItems: "center", justifyContent: "center" }}>
                   <span style={{ fontSize: 28 }}>🔍</span>
                 </div>
-                <div style={{ fontSize: 14, fontWeight: 700, color: "#64748b" }}>No analysis yet</div>
-                <div style={{ fontSize: 12, color: "#94a3b8", maxWidth: 320 }}>Paste a job description and click "Analyze Job Match" to review missing skills and improvement opportunities.</div>
+                <div style={{ fontSize: 14, fontWeight: 700, color: "#727272" }}>No analysis yet</div>
+                <div style={{ fontSize: 12, color: "#a1a1a1", maxWidth: 320 }}>Paste a job description and click "Analyze Job Match" to review missing skills and improvement opportunities.</div>
               </div>
             )}
 
             {status === "analyzing" && (
               <div className="jd-analyzing-state" style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: pageMode ? 320 : "100%", height: pageMode ? "auto" : "100%", gap: 16, padding: pageMode ? "56px 0 24px" : 0 }}>
-                <div style={{ width: 48, height: 48, border: "4px solid #e5e7eb", borderTopColor: "#f55036", borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
-                <div style={{ fontSize: 14, fontWeight: 700, color: "#475569" }}>Analyzing with AI...</div>
-                <div style={{ fontSize: 11, color: "#94a3b8" }}>Smart keyword analysis is in progress</div>
+                <div style={{ width: 48, height: 48, border: "4px solid #e7e7e7", borderTopColor: "#f55036", borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
+                <div style={{ fontSize: 14, fontWeight: 700, color: "#535353" }}>Analyzing with AI...</div>
+                <div style={{ fontSize: 11, color: "#a1a1a1" }}>Smart keyword analysis is in progress</div>
                 <style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>
               </div>
             )}
@@ -2672,7 +2675,7 @@ Rules:
                         <div>
                           <div style={{ fontSize: 15, fontWeight: 800, color: jdPalette.text }}>{jdScore.label}</div>
                           <div style={{ fontSize: 11, color: jdPalette.text, marginTop: 4, lineHeight: 1.5 }}>Shows how closely your resume matches this specific job description.</div>
-                          {analysis.jobTitle && <div style={{ fontSize: 11, color: "#64748b", marginTop: 4 }}>Target role: {analysis.jobTitle}</div>}
+                          {analysis.jobTitle && <div style={{ fontSize: 11, color: "#727272", marginTop: 4 }}>Target role: {analysis.jobTitle}</div>}
                         </div>
                       </div>
                     </div>
@@ -2691,14 +2694,14 @@ Rules:
                         <button
                           key={label}
                           onClick={() => setOpenMetric(isOpen ? "" : label)}
-                          style={{ textAlign: "left", border: `1px solid ${isOpen ? palette.bar : "#e5e7eb"}`, borderRadius: 12, padding: "12px 14px", background: isOpen ? palette.bg : "#fff", cursor: "pointer" }}
+                          style={{ textAlign: "left", border: `1px solid ${isOpen ? palette.bar : "#e7e7e7"}`, borderRadius: 12, padding: "12px 14px", background: isOpen ? palette.bg : "#fff", cursor: "pointer" }}
                         >
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                            <div style={{ fontSize: 11, color: "#475569", fontWeight: 800 }}>{label}</div>
+                            <div style={{ fontSize: 11, color: "#535353", fontWeight: 800 }}>{label}</div>
                             <div style={{ fontSize: 18, fontWeight: 900, color: palette.c }}>{value}</div>
                           </div>
-                          <div style={{ fontSize: 11, color: "#64748b", marginTop: 6, lineHeight: 1.45 }}>{help.summary}</div>
-                          {isOpen && <div style={{ fontSize: 11, color: "#334155", marginTop: 8, lineHeight: 1.55 }}><strong>How to improve:</strong> {help.improve}</div>}
+                          <div style={{ fontSize: 11, color: "#727272", marginTop: 6, lineHeight: 1.45 }}>{help.summary}</div>
+                          {isOpen && <div style={{ fontSize: 11, color: "#3f3f3f", marginTop: 8, lineHeight: 1.55 }}><strong>How to improve:</strong> {help.improve}</div>}
                         </button>
                       );
                     })}
@@ -2715,44 +2718,44 @@ Rules:
                         <button
                           key={label}
                           onClick={() => setOpenMetric(isOpen ? "" : label)}
-                          style={{ textAlign: "left", border: `1px solid ${isOpen ? palette.bar : "#e5e7eb"}`, borderRadius: 12, padding: "12px 14px", background: isOpen ? palette.bg : "#fff", cursor: "pointer" }}
+                          style={{ textAlign: "left", border: `1px solid ${isOpen ? palette.bar : "#e7e7e7"}`, borderRadius: 12, padding: "12px 14px", background: isOpen ? palette.bg : "#fff", cursor: "pointer" }}
                         >
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                            <div style={{ fontSize: 11, color: "#475569", fontWeight: 800 }}>{label}</div>
+                            <div style={{ fontSize: 11, color: "#535353", fontWeight: 800 }}>{label}</div>
                             <div style={{ fontSize: 18, fontWeight: 900, color: palette.c }}>{value}</div>
                           </div>
-                          <div style={{ fontSize: 11, color: "#64748b", marginTop: 6, lineHeight: 1.45 }}>{help.summary}</div>
-                          {isOpen && <div style={{ fontSize: 11, color: "#334155", marginTop: 8, lineHeight: 1.55 }}><strong>How to improve:</strong> {help.improve}</div>}
+                          <div style={{ fontSize: 11, color: "#727272", marginTop: 6, lineHeight: 1.45 }}>{help.summary}</div>
+                          {isOpen && <div style={{ fontSize: 11, color: "#3f3f3f", marginTop: 8, lineHeight: 1.55 }}><strong>How to improve:</strong> {help.improve}</div>}
                         </button>
                       );
                     })()}
-                    <div style={{ background: "#f8fafc", border: "1px solid #dbe5f1", borderRadius: 14, padding: "14px 16px", display: "flex", flexDirection: "column", justifyContent: "center", gap: 10 }}>
+                    <div style={{ background: "#fafafa", border: "1px solid #e4e4e4", borderRadius: 14, padding: "14px 16px", display: "flex", flexDirection: "column", justifyContent: "center", gap: 10 }}>
                       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
                         <span style={{ fontSize: 11, fontWeight: 700, color: "#15803d", background: "#f0fdf4", border: "1px solid #86efac", padding: "5px 10px", borderRadius: 999 }}>
                           {jdScore.totals?.matched || 0} Exact Match
                         </span>
-                        <span style={{ fontSize: 11, fontWeight: 700, color: "#1d4ed8", background: "#eff6ff", border: "1px solid #93c5fd", padding: "5px 10px", borderRadius: 999 }}>
+                        <span style={{ fontSize: 11, fontWeight: 700, color: "#111111", background: "#f5f5f5", border: "1px solid #afafaf", padding: "5px 10px", borderRadius: 999 }}>
                           {jdScore.totals?.related || 0} Related
                         </span>
-                        <span style={{ fontSize: 11, fontWeight: 700, color: "#b45309", background: "#fffbeb", border: "1px solid #fcd34d", padding: "5px 10px", borderRadius: 999 }}>
+                        <span style={{ fontSize: 11, fontWeight: 700, color: "#111111", background: "#fbfbfb", border: "1px solid #2a2a2a", padding: "5px 10px", borderRadius: 999 }}>
                           {jdScore.totals?.missing || 0} Missing
                         </span>
                       </div>
-                      <div style={{ fontSize: 12, color: "#334155", lineHeight: 1.65 }}>
+                      <div style={{ fontSize: 12, color: "#3f3f3f", lineHeight: 1.65 }}>
                         {analysis.topTip || jdScore.recommendations?.[0] || "Add the missing keywords naturally to improve the job match score."}
                       </div>
                     </div>
                   </div>
 
                   <div className="jd-inline-actions" style={{ display: "flex", justifyContent: "flex-end" }}>
-                    <button onClick={() => setShowScoreExplainer(true)} style={{ padding: "8px 12px", borderRadius: 10, border: "1px solid #dbeafe", background: "#eff6ff", color: "#1d4ed8", fontSize: 11, fontWeight: 800, cursor: "pointer" }}>
+                    <button onClick={() => setShowScoreExplainer(true)} style={{ padding: "8px 12px", borderRadius: 10, border: "1px solid #e8e8e8", background: "#f5f5f5", color: "#111111", fontSize: 11, fontWeight: 800, cursor: "pointer" }}>
                       How scoring works
                     </button>
                   </div>
 
                   {/* Tip Banner */}
                   {(analysis.topTip || jdScore.recommendations?.[0]) && (
-                    <div style={{ background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 10, padding: "10px 14px", fontSize: 12, color: "#1e40af", display: "flex", gap: 8, alignItems: "flex-start" }}>
+                    <div style={{ background: "#f5f5f5", border: "1px solid #d8d8d8", borderRadius: 10, padding: "10px 14px", fontSize: 12, color: "#111111", display: "flex", gap: 8, alignItems: "flex-start" }}>
                       <span>💡</span><span>{analysis.topTip || jdScore.recommendations[0]}</span>
                     </div>
                   )}
@@ -2768,9 +2771,9 @@ Rules:
                         border: "none",
                         borderRadius: 10,
                         cursor: everythingApplied ? "default" : "pointer",
-                        background: everythingApplied ? "#dcfce7" : "linear-gradient(135deg, #2563eb, #7c3aed)",
+                        background: everythingApplied ? "#dcfce7" : "linear-gradient(135deg, #111111, #111111)",
                         color: everythingApplied ? "#15803d" : "#fff",
-                        boxShadow: everythingApplied ? "none" : "0 10px 24px rgba(99, 102, 241, 0.18)",
+                        boxShadow: everythingApplied ? "none" : "0 10px 24px rgba(42,42,42, 0.18)",
                         transition: "all 0.2s"
                       }}
                     >
@@ -2782,7 +2785,7 @@ Rules:
                   {jdScore.missing?.length > 0 && (
                     <div>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-                        <div style={{ fontSize: 13, fontWeight: 700, color: "#0f172a" }}>Missing Keywords ({jdScore.missing.length})</div>
+                        <div style={{ fontSize: 13, fontWeight: 700, color: "#171717" }}>Missing Keywords ({jdScore.missing.length})</div>
                         {skillReadyMissing.length > 0 && (
                           <button onClick={addAll} style={{ padding: "6px 14px", fontSize: 11, fontWeight: 700, border: "none", borderRadius: 8, cursor: allAdded ? "default" : "pointer", background: allAdded ? "#dcfce7" : "#16a34a", color: allAdded ? "#15803d" : "#fff", transition: "all 0.2s" }}>
                             {allAdded ? "Added to Skills" : `Add ${skillReadyMissing.length} Skill Keywords`}
@@ -2790,7 +2793,7 @@ Rules:
                         )}
                       </div>
                       {guidedMissing.length > 0 && (
-                        <div style={{ fontSize: 11, color: "#64748b", marginBottom: 10, lineHeight: 1.5 }}>
+                        <div style={{ fontSize: 11, color: "#727272", marginBottom: 10, lineHeight: 1.5 }}>
                           Click a missing keyword to add it into the best existing skills category. Apply Recommended Improvements adds all missing keywords the same way.
                         </div>
                       )}
@@ -2800,11 +2803,11 @@ Rules:
                           const isAdded = added[m.keyword];
                           const directAdd = canAddDirectly(m);
                           return (
-                            <div key={i} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "9px 12px", background: isAdded ? "#f0fdf4" : "#fff", border: "1px solid #e5e7eb", borderLeft: `4px solid ${isAdded ? "#22c55e" : ic.c}`, borderRadius: 8, transition: "all 0.2s" }}>
+                            <div key={i} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "9px 12px", background: isAdded ? "#f0fdf4" : "#fff", border: "1px solid #e7e7e7", borderLeft: `4px solid ${isAdded ? "#22c55e" : ic.c}`, borderRadius: 8, transition: "all 0.2s" }}>
                               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                                <span style={{ fontSize: 13, fontWeight: 700, color: "#0f172a" }}>{m.keyword}</span>
+                                <span style={{ fontSize: 13, fontWeight: 700, color: "#171717" }}>{m.keyword}</span>
                                 <span style={{ fontSize: 9, fontWeight: 700, color: ic.c, background: ic.bg, padding: "2px 8px", borderRadius: 20 }}>{m.importance}</span>
-                                <span style={{ fontSize: 9, color: "#94a3b8" }}>{m.category}</span>
+                                <span style={{ fontSize: 9, color: "#a1a1a1" }}>{m.category}</span>
                               </div>
                               <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 2 }}>
                                 {directAdd ? (
@@ -2812,12 +2815,12 @@ Rules:
                                     {isAdded ? "Added" : "Add"}
                                   </button>
                                 ) : (
-                                  <div style={{ padding: "4px 12px", fontSize: 10, fontWeight: 700, borderRadius: 6, background: "#eff6ff", color: "#1d4ed8" }}>
+                                  <div style={{ padding: "4px 12px", fontSize: 10, fontWeight: 700, borderRadius: 6, background: "#f5f5f5", color: "#111111" }}>
                                     Add
                                   </div>
                                 )}
                                 {isAdded && <span style={{ fontSize: 9, color: "#15803d" }}>Added to Skills → {isAdded}</span>}
-                                {!isAdded && <span style={{ fontSize: 9, color: "#64748b", fontStyle: "italic", marginTop: 2 }}>Will be added into your existing skills groups</span>}
+                                {!isAdded && <span style={{ fontSize: 9, color: "#727272", fontStyle: "normal", marginTop: 2 }}>Will be added into your existing skills groups</span>}
                               </div>
                             </div>
                           );
@@ -2829,7 +2832,7 @@ Rules:
                   {/* Matched Keywords */}
                   {jdScore.matched?.length > 0 && (
                     <div>
-                      <div style={{ fontSize: 13, fontWeight: 700, color: "#0f172a", marginBottom: 10 }}>Exact Match ({jdScore.matched.length})</div>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: "#171717", marginBottom: 10 }}>Exact Match ({jdScore.matched.length})</div>
                       <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                         {jdScore.matched.map((m, i) => (
                           <span key={i} style={{ fontSize: 11, fontWeight: 600, color: "#15803d", background: "#f0fdf4", border: "1px solid #86efac", padding: "4px 12px", borderRadius: 20 }}>{m.keyword}</span>
@@ -2840,10 +2843,10 @@ Rules:
 
                   {jdScore.related?.length > 0 && (
                     <div>
-                      <div style={{ fontSize: 13, fontWeight: 700, color: "#0f172a", marginBottom: 10 }}>Partial Match ({jdScore.related.length})</div>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: "#171717", marginBottom: 10 }}>Partial Match ({jdScore.related.length})</div>
                       <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                         {jdScore.related.map((m, i) => (
-                          <span key={i} style={{ fontSize: 11, fontWeight: 600, color: "#1d4ed8", background: "#eff6ff", border: "1px solid #93c5fd", padding: "4px 12px", borderRadius: 20 }}>{m.keyword}</span>
+                          <span key={i} style={{ fontSize: 11, fontWeight: 600, color: "#111111", background: "#f5f5f5", border: "1px solid #afafaf", padding: "4px 12px", borderRadius: 20 }}>{m.keyword}</span>
                         ))}
                       </div>
                     </div>
@@ -2852,10 +2855,10 @@ Rules:
                   {/* Soft Skills */}
                   {shouldShowSoftSkills && analysis.softSkills?.length > 0 && (
                     <div>
-                      <div style={{ fontSize: 13, fontWeight: 700, color: "#0f172a", marginBottom: 10 }}>💬 Soft Skills Found</div>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: "#171717", marginBottom: 10 }}>💬 Soft Skills Found</div>
                       <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                         {analysis.softSkills.map((s, i) => (
-                          <span key={i} style={{ fontSize: 11, fontWeight: 600, color: "#7c3aed", background: "#f5f3ff", border: "1px solid #ddd6fe", padding: "4px 12px", borderRadius: 20, textTransform: "capitalize" }}>{s}</span>
+                          <span key={i} style={{ fontSize: 11, fontWeight: 600, color: "#111111", background: "#f4f4f4", border: "1px solid #dadada", padding: "4px 12px", borderRadius: 20, textTransform: "capitalize" }}>{s}</span>
                         ))}
                       </div>
                     </div>
@@ -2864,15 +2867,15 @@ Rules:
                   {/* Optimized Summary */}
                   {finalOptimizedArtifacts.summary && (
                     <div style={{ marginTop: 6 }}>
-                      <div style={{ fontSize: 13, fontWeight: 700, color: "#0f172a", marginBottom: 10, display: "flex", alignItems: "center", gap: 6 }}>✍️ Optimized Summary <span style={{ fontSize: 10, fontWeight: 600, color: "#fff", background: "#7c3aed", padding: "2px 6px", borderRadius: 12 }}>AI Suggestion</span></div>
-                      <div style={{ padding: "16px", background: (appliedSummary || isSummarySuggestionApplied) ? "#f0fdf4" : "#f8fafc", border: `1px solid ${(appliedSummary || isSummarySuggestionApplied) ? "#86efac" : "#cbd5e1"}`, borderRadius: 14 }}>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: "#171717", marginBottom: 10, display: "flex", alignItems: "center", gap: 6 }}>✍️ Optimized Summary <span style={{ fontSize: 10, fontWeight: 600, color: "#fff", background: "#111111", padding: "2px 6px", borderRadius: 12 }}>AI Suggestion</span></div>
+                      <div style={{ padding: "16px", background: (appliedSummary || isSummarySuggestionApplied) ? "#f0fdf4" : "#fafafa", border: `1px solid ${(appliedSummary || isSummarySuggestionApplied) ? "#86efac" : "#d4d4d4"}`, borderRadius: 14 }}>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
-                          <div style={{ fontSize: 13, color: "#334155", lineHeight: 1.8, flex: 1, paddingRight: 12 }}>{summarySuggestionText}</div>
-                          <button onClick={() => applySummaryOptimization(summarySuggestionText)} disabled={appliedSummary || isSummarySuggestionApplied} style={{ padding: "6px 12px", fontSize: 10, fontWeight: 700, border: "none", borderRadius: 8, cursor: (appliedSummary || isSummarySuggestionApplied) ? "default" : "pointer", background: (appliedSummary || isSummarySuggestionApplied) ? "#dcfce7" : "#3b82f6", color: (appliedSummary || isSummarySuggestionApplied) ? "#15803d" : "#fff", transition: "all 0.2s", whiteSpace: "nowrap" }}>
+                          <div style={{ fontSize: 13, color: "#3f3f3f", lineHeight: 1.8, flex: 1, paddingRight: 12 }}>{summarySuggestionText}</div>
+                          <button onClick={() => applySummaryOptimization(summarySuggestionText)} disabled={appliedSummary || isSummarySuggestionApplied} style={{ padding: "6px 12px", fontSize: 10, fontWeight: 700, border: "none", borderRadius: 8, cursor: (appliedSummary || isSummarySuggestionApplied) ? "default" : "pointer", background: (appliedSummary || isSummarySuggestionApplied) ? "#dcfce7" : "#111111", color: (appliedSummary || isSummarySuggestionApplied) ? "#15803d" : "#fff", transition: "all 0.2s", whiteSpace: "nowrap" }}>
                             {(appliedSummary || isSummarySuggestionApplied) ? "Applied" : "Apply Update"}
                           </button>
                         </div>
-                        <div style={{ fontSize: 10, color: "#64748b" }}>Summary length: {countWords(summarySuggestionText)} words</div>
+                        <div style={{ fontSize: 10, color: "#727272" }}>Summary length: {countWords(summarySuggestionText)} words</div>
                       </div>
                     </div>
                   )}
@@ -2880,22 +2883,22 @@ Rules:
                   {/* Optimized Experience */}
                   {finalOptimizedArtifacts.experience?.length > 0 && (
                     <div style={{ marginTop: 6 }}>
-                      <div style={{ fontSize: 13, fontWeight: 700, color: "#0f172a", marginBottom: 10, display: "flex", alignItems: "center", gap: 6 }}>✨ Optimized Experience Bullets <span style={{ fontSize: 10, fontWeight: 600, color: "#fff", background: "#7c3aed", padding: "2px 6px", borderRadius: 12 }}>AI Suggestion</span></div>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: "#171717", marginBottom: 10, display: "flex", alignItems: "center", gap: 6 }}>✨ Optimized Experience Bullets <span style={{ fontSize: 10, fontWeight: 600, color: "#fff", background: "#111111", padding: "2px 6px", borderRadius: 12 }}>AI Suggestion</span></div>
                       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
                         {finalOptimizedArtifacts.experience.map((opt, i) => {
                           const isApplied = appliedExp[createNormalizedKey(opt.company, opt.role)] || isExperienceSuggestionApplied(opt);
                           return (
-                            <div key={i} style={{ padding: "16px", background: isApplied ? "#f0fdf4" : "#f8fafc", border: `1px solid ${isApplied ? "#86efac" : "#cbd5e1"}`, borderRadius: 14 }}>
+                            <div key={i} style={{ padding: "16px", background: isApplied ? "#f0fdf4" : "#fafafa", border: `1px solid ${isApplied ? "#86efac" : "#d4d4d4"}`, borderRadius: 14 }}>
                               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
                                 <div>
-                                  <div style={{ fontSize: 12, fontWeight: 800, color: "#1e293b" }}>{opt.role}</div>
-                                  <div style={{ fontSize: 10, color: "#64748b", fontStyle: "italic" }}>@ {opt.company}</div>
+                                  <div style={{ fontSize: 12, fontWeight: 800, color: "#282828" }}>{opt.role}</div>
+                                  <div style={{ fontSize: 10, color: "#727272", fontStyle: "normal" }}>@ {opt.company}</div>
                                 </div>
-                                <button onClick={() => applyExperienceOptimization(opt)} disabled={isApplied} style={{ padding: "6px 12px", fontSize: 10, fontWeight: 700, border: "none", borderRadius: 8, cursor: isApplied ? "default" : "pointer", background: isApplied ? "#dcfce7" : "#3b82f6", color: isApplied ? "#15803d" : "#fff", transition: "all 0.2s" }}>
+                                <button onClick={() => applyExperienceOptimization(opt)} disabled={isApplied} style={{ padding: "6px 12px", fontSize: 10, fontWeight: 700, border: "none", borderRadius: 8, cursor: isApplied ? "default" : "pointer", background: isApplied ? "#dcfce7" : "#111111", color: isApplied ? "#15803d" : "#fff", transition: "all 0.2s" }}>
                                   {isApplied ? "Applied" : "Apply Update"}
                                 </button>
                               </div>
-                              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, color: "#334155", lineHeight: 1.9 }}>
+                              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, color: "#3f3f3f", lineHeight: 1.9 }}>
                                 {opt.optimizedBullets?.map((b, j) => <li key={j} style={{ marginBottom: 4 }}>{b}</li>)}
                               </ul>
                             </div>
@@ -2908,19 +2911,19 @@ Rules:
                   {/* Optimized Projects */}
                   {finalOptimizedArtifacts.projects?.length > 0 && (
                     <div style={{ marginTop: 6 }}>
-                      <div style={{ fontSize: 13, fontWeight: 700, color: "#0f172a", marginBottom: 10, display: "flex", alignItems: "center", gap: 6 }}>🚀 Optimized Project Bullets <span style={{ fontSize: 10, fontWeight: 600, color: "#fff", background: "#7c3aed", padding: "2px 6px", borderRadius: 12 }}>AI Suggestion</span></div>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: "#171717", marginBottom: 10, display: "flex", alignItems: "center", gap: 6 }}>🚀 Optimized Project Bullets <span style={{ fontSize: 10, fontWeight: 600, color: "#fff", background: "#111111", padding: "2px 6px", borderRadius: 12 }}>AI Suggestion</span></div>
                       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
                         {finalOptimizedArtifacts.projects.map((opt, i) => {
                           const isApplied = appliedProj[createNormalizedKey(opt.name)] || isProjectSuggestionApplied(opt);
                           return (
-                            <div key={i} style={{ padding: "16px", background: isApplied ? "#f0fdf4" : "#f8fafc", border: `1px solid ${isApplied ? "#86efac" : "#cbd5e1"}`, borderRadius: 14 }}>
+                            <div key={i} style={{ padding: "16px", background: isApplied ? "#f0fdf4" : "#fafafa", border: `1px solid ${isApplied ? "#86efac" : "#d4d4d4"}`, borderRadius: 14 }}>
                               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                                <div style={{ fontSize: 12, fontWeight: 800, color: "#1e293b" }}>{opt.name}</div>
-                                <button onClick={() => applyProjectOptimization(opt)} disabled={isApplied} style={{ padding: "6px 12px", fontSize: 10, fontWeight: 700, border: "none", borderRadius: 8, cursor: isApplied ? "default" : "pointer", background: isApplied ? "#dcfce7" : "#3b82f6", color: isApplied ? "#15803d" : "#fff", transition: "all 0.2s" }}>
+                                <div style={{ fontSize: 12, fontWeight: 800, color: "#282828" }}>{opt.name}</div>
+                                <button onClick={() => applyProjectOptimization(opt)} disabled={isApplied} style={{ padding: "6px 12px", fontSize: 10, fontWeight: 700, border: "none", borderRadius: 8, cursor: isApplied ? "default" : "pointer", background: isApplied ? "#dcfce7" : "#111111", color: isApplied ? "#15803d" : "#fff", transition: "all 0.2s" }}>
                                   {isApplied ? "Applied" : "Apply Update"}
                                 </button>
                               </div>
-                              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, color: "#334155", lineHeight: 1.9 }}>
+                              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, color: "#3f3f3f", lineHeight: 1.9 }}>
                                 {opt.optimizedBullets?.map((b, j) => <li key={j} style={{ marginBottom: 4 }}>{b}</li>)}
                               </ul>
                             </div>
@@ -2953,13 +2956,13 @@ function ResumePreviewPane({
   data, activeTemplate, activeTemplateLabel, setShowTemplateModal, showFontPanel, setShowFontPanel,
   headingFont, bodyFont, setHeadingFont, setBodyFont, resumeFontSize, setResumeFontSize,
   resumeLineHeight, setResumeLineHeight, zoom, setZoom, handleResumeDownload, isPdfDownloading,
-  template5Preview, setTemplate5Preview, previewRef, windowWidth
+  template5Preview, setTemplate5Preview, previewRef
 }) {
   return (
     <div className="rb-preview-panel" style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
       <style>{`@keyframes resume-pdf-spin { to { transform: rotate(360deg); } }`}</style>
       <div className="rb-toolbar" style={{ padding: "9px 18px", background: C.toolbarBg, borderBottom: `1px solid ${C.border}`, display: "flex", alignItems: "center", gap: 8 }}>
-        <button onClick={() => setShowTemplateModal(true)} style={{ padding: "10px 18px", border: "1px solid rgba(107,77,176,0.20)", borderRadius: 14, cursor: "pointer", fontSize: 13, fontWeight: 800, background: "linear-gradient(180deg, #ffffff 0%, #f7f1ff 58%, #f0e6ff 100%)", color: "#5b3ea6", transition: "all 0.18s ease", display: "flex", alignItems: "center", gap: 8, boxShadow: "0 12px 24px rgba(107,77,176,0.12), inset 0 1px 0 rgba(255,255,255,0.98), inset 0 -3px 8px rgba(107,77,176,0.08), 0 2px 0 rgba(107,77,176,0.10)" }}>
+        <button onClick={() => setShowTemplateModal(true)} style={{ padding: "10px 18px", border: "1px solid rgba(17,17,17,0.20)", borderRadius: 14, cursor: "pointer", fontSize: 13, fontWeight: 800, background: "linear-gradient(180deg, #ffffff 0%, #f3f3f3 58%, #eaeaea 100%)", color: "#111111", transition: "all 0.18s ease", display: "flex", alignItems: "center", gap: 8, boxShadow: "0 12px 24px rgba(17,17,17,0.12), inset 0 1px 0 rgba(255,255,255,0.98), inset 0 -3px 8px rgba(17,17,17,0.08), 0 2px 0 rgba(17,17,17,0.10)" }}>
           <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2" /><line x1="3" y1="9" x2="21" y2="9" /><line x1="9" y1="21" x2="9" y2="9" /></svg>
           {activeTemplateLabel}
         </button>
@@ -2996,11 +2999,11 @@ function ResumePreviewPane({
         </div>
         <div style={{ width: 1, background: C.border, height: 24, margin: "0 4px" }} />
         <div style={{ display: "flex", alignItems: "center", gap: 4, marginRight: 12 }}>
-          <button disabled={activeTemplate === "5"} onClick={() => setZoom(z => Math.max(30, z - 10))} style={{ width: 28, height: 28, border: `1px solid ${C.border}`, borderRadius: 6, background: "#fff", cursor: activeTemplate === "5" ? "not-allowed" : "pointer", opacity: activeTemplate === "5" ? 0.5 : 1, fontSize: 16, fontWeight: 700, color: C.textMuted, display: "flex", alignItems: "center", justifyContent: "center" }}>-</button>
-          <span style={{ fontSize: 11, fontWeight: 700, color: C.textMuted, minWidth: 40, textAlign: "center", userSelect: "none", opacity: activeTemplate === "5" ? 0.5 : 1 }}>{zoom}%</span>
-          <button disabled={activeTemplate === "5"} onClick={() => setZoom(z => Math.min(150, z + 10))} style={{ width: 28, height: 28, border: `1px solid ${C.border}`, borderRadius: 6, background: "#fff", cursor: activeTemplate === "5" ? "not-allowed" : "pointer", opacity: activeTemplate === "5" ? 0.5 : 1, fontSize: 16, fontWeight: 700, color: C.textMuted, display: "flex", alignItems: "center", justifyContent: "center" }}>+</button>
+          <button onClick={() => setZoom(z => Math.max(30, z - 10))} style={{ width: 28, height: 28, border: `1px solid ${C.border}`, borderRadius: 6, background: "#fff", cursor: "pointer", fontSize: 16, fontWeight: 700, color: C.textMuted, display: "flex", alignItems: "center", justifyContent: "center" }}>-</button>
+          <span style={{ fontSize: 11, fontWeight: 700, color: C.textMuted, minWidth: 40, textAlign: "center", userSelect: "none" }}>{zoom}%</span>
+          <button onClick={() => setZoom(z => Math.min(150, z + 10))} style={{ width: 28, height: 28, border: `1px solid ${C.border}`, borderRadius: 6, background: "#fff", cursor: "pointer", fontSize: 16, fontWeight: 700, color: C.textMuted, display: "flex", alignItems: "center", justifyContent: "center" }}>+</button>
         </div>
-        <button disabled={isPdfDownloading || (activeTemplate === "5" && template5Preview.isCompiling)} onClick={handleResumeDownload} style={{ height: 32, padding: "0 14px", background: "linear-gradient(135deg, #7c5cbf, #6b4db0)", border: "none", borderRadius: 8, color: "#fff", fontSize: 12, fontWeight: 600, display: "flex", alignItems: "center", gap: 6, cursor: isPdfDownloading ? "wait" : "pointer", boxShadow: "0 2px 8px rgba(107, 77, 176, 0.2)", opacity: isPdfDownloading ? 0.9 : 1 }}>
+        <button disabled={isPdfDownloading || (activeTemplate === "5" && template5Preview.isCompiling)} onClick={handleResumeDownload} style={{ height: 32, padding: "0 14px", background: "linear-gradient(135deg, #111111, #111111)", border: "none", borderRadius: 8, color: "#fff", fontSize: 12, fontWeight: 600, display: "flex", alignItems: "center", gap: 6, cursor: isPdfDownloading ? "wait" : "pointer", boxShadow: "0 2px 8px rgba(17,17,17, 0.2)", opacity: isPdfDownloading ? 0.9 : 1 }}>
           {isPdfDownloading ? (
             <span style={{ width: 14, height: 14, borderRadius: "50%", border: "2px solid rgba(255,255,255,0.35)", borderTopColor: "#fff", display: "inline-block", animation: "resume-pdf-spin 0.8s linear infinite" }} />
           ) : (
@@ -3011,18 +3014,12 @@ function ResumePreviewPane({
       </div>
       <div className="rb-preview-area" style={{ flex: 1, overflowY: "auto", background: C.previewBg, padding: "28px 0 60px", display: "flex", flexDirection: "column", alignItems: "center" }}>
         {activeTemplate === "5" ? (
-          <Template5Preview data={data} onPreviewChange={setTemplate5Preview} />
-        ) : (() => {
-          const scale = windowWidth <= 640 ? Math.max(0.3, (windowWidth - 16) / PAGE_W) : windowWidth <= 1024 ? Math.max(0.4, (windowWidth - 220) / PAGE_W) : zoom / 100;
-          const outerW = windowWidth <= 1024 ? Math.round(PAGE_W * scale) : PAGE_W;
-          return (
-            <div style={{ width: outerW, overflow: "visible", flexShrink: 0, display: "flex", justifyContent: "flex-start" }}>
-              <div style={{ transform: `scale(${scale})`, transformOrigin: "top left", width: PAGE_W, marginBottom: `${PAGE_H * (scale - 1)}px`, flexShrink: 0 }}>
-                <PaginatedResume data={data} template={activeTemplate} exportRef={previewRef} headingFont={headingFont} bodyFont={bodyFont} fontSize={resumeFontSize} lineHeight={resumeLineHeight} />
-              </div>
-            </div>
-          );
-        })()}
+          <Template5Preview data={data} zoom={zoom} onPreviewChange={setTemplate5Preview} />
+        ) : (
+                <FitPage zoom={zoom}>
+                  <PaginatedResume data={data} template={activeTemplate} exportRef={previewRef} headingFont={headingFont} bodyFont={bodyFont} fontSize={resumeFontSize} lineHeight={resumeLineHeight} />
+                </FitPage>
+              )}
       </div>
     </div>
   );
@@ -3034,7 +3031,7 @@ function JDMatchPage() {
     data, setData, update, showUpload, setShowUpload, showTemplateModal, setShowTemplateModal, showFontPanel, setShowFontPanel,
     activeTemplate, setActiveTemplate, headingFont, setHeadingFont, bodyFont, setBodyFont, isFetching,
     handleParsed, handleResumeDownload, isPdfDownloading, zoom, setZoom, resumeFontSize, setResumeFontSize,
-    resumeLineHeight, setResumeLineHeight, template5Preview, setTemplate5Preview, previewRef, windowWidth, resumeScore
+    resumeLineHeight, setResumeLineHeight, template5Preview, setTemplate5Preview, previewRef, resumeScore
   } = useResumeWorkspace();
   const [jdState, setJdState] = useState({ text: "", status: "idle", error: "", analysis: null });
   const [showInlineEditor, setShowInlineEditor] = useState(false);
@@ -3055,11 +3052,11 @@ function JDMatchPage() {
     { id: "certifications", label: "Certs", icon: icons.award },
     { id: "achievements", label: "Awards", icon: icons.award },
   ];
-  const IS = { width: "100%", padding: "11px 14px", background: "#f8fafc", border: `1px solid #cbd5e1`, borderRadius: 10, color: C.text, fontSize: 13, outline: "none", boxSizing: "border-box", transition: "all 0.2s ease", boxShadow: "inset 0 3px 6px rgba(0,0,0,0.06), inset 0 0 4px rgba(0,0,0,0.02), 0 1px 0 rgba(255,255,255,0.8)" };
-  const CS = { background: "#ffffff", border: `1px solid #e2e8f0`, borderRadius: 14, padding: 18, marginBottom: 16, boxShadow: "0 4px 10px rgba(0,0,0,0.05), 0 1px 3px rgba(0,0,0,0.03), inset 0 2px 0 rgba(255,255,255,1), inset 0 -2px 0 rgba(0,0,0,0.02)" };
+  const IS = { width: "100%", padding: "11px 14px", background: "#fafafa", border: `1px solid #d4d4d4`, borderRadius: 10, color: C.text, fontSize: 13, outline: "none", boxSizing: "border-box", transition: "all 0.2s ease", boxShadow: "inset 0 3px 6px rgba(0,0,0,0.06), inset 0 0 4px rgba(0,0,0,0.02), 0 1px 0 rgba(255,255,255,0.8)" };
+  const CS = { background: "#ffffff", border: `1px solid #e7e7e7`, borderRadius: 14, padding: 18, marginBottom: 16, boxShadow: "0 4px 10px rgba(0,0,0,0.05), 0 1px 3px rgba(0,0,0,0.03), inset 0 2px 0 rgba(255,255,255,1), inset 0 -2px 0 rgba(0,0,0,0.02)" };
 
   return (
-    <div className="jd-page-shell" style={{ display: "flex", height: "calc(100dvh - 66px)", minHeight: 0, background: C.appBg, overflow: "hidden", position: "relative", fontFamily: "'Sora', sans-serif" }}>
+    <div className="jd-page-shell" style={{ display: "flex", height: "calc(var(--screen) - 72px)", minHeight: 0, background: C.appBg, overflow: "hidden", position: "relative", fontFamily: "'Faculty Glyphic', 'Segoe UI', system-ui, sans-serif" }}>
       {isFetching && !hasResumeContent && (
         <div style={{ position: "absolute", inset: 0, background: "rgba(255,255,255,0.85)", zIndex: 1000, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", backdropFilter: "blur(4px)" }}>
           <div style={{ width: 44, height: 44, border: `3.5px solid ${C.accentLight}`, borderTop: `3.5px solid ${C.accent}`, borderRadius: "50%", animation: "resume-fetch-spin 1s linear infinite", marginBottom: 18 }} />
@@ -3072,7 +3069,7 @@ function JDMatchPage() {
       {showTemplateModal && <TemplateModal onClose={() => setShowTemplateModal(false)} activeTemplate={activeTemplate} onSelect={setActiveTemplate} />}
 
       <div className={`jd-page-sidebar ${jdMobileTab === "preview" ? "jd-mobile-hidden" : ""}`} style={{ width: 700, maxWidth: "100%", background: "#fff", borderRight: `1px solid ${C.border}`, display: "flex", flexDirection: "column", minHeight: 0, flexShrink: 0 }}>
-        <div className="jd-page-header" style={{ padding: "14px 24px 12px", borderBottom: `1px solid ${C.border}`, background: "linear-gradient(180deg, #ffffff 0%, #fcfbff 100%)", boxShadow: "inset 0 -1px 0 rgba(255,255,255,0.9), 0 10px 24px rgba(15,23,42,0.03)" }}>
+        <div className="jd-page-header" style={{ padding: "14px 24px 12px", borderBottom: `1px solid ${C.border}`, background: "linear-gradient(180deg, #ffffff 0%, #fcfcfc 100%)", boxShadow: "inset 0 -1px 0 rgba(255,255,255,0.9), 0 10px 24px rgba(23,23,23,0.03)" }}>
           <div className="jd-page-header-main" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: showJDSetup ? 10 : 0 }}>
             <div className="jd-page-header-title">
               <div style={{ fontSize: 16, fontWeight: 800, color: C.text, lineHeight: 1.2 }}>{showInlineEditor ? "Edit Resume Details" : "Optimize Resume for This Job"}</div>
@@ -3080,14 +3077,14 @@ function JDMatchPage() {
             <div className="jd-page-header-buttons">
               <button
                 onClick={() => setShowInlineEditor((prev) => !prev)}
-                style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 7, minHeight: 34, padding: "8px 14px", background: "#fff", border: `1.5px solid ${showInlineEditor ? "#2563eb" : C.inputBorder}`, borderRadius: 8, color: showInlineEditor ? "#2563eb" : C.textMuted, fontSize: 12, fontWeight: 700, cursor: "pointer", transition: "all 0.2s", whiteSpace: "nowrap" }}
+                style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 7, minHeight: 34, padding: "8px 14px", background: "#fff", border: `1.5px solid ${showInlineEditor ? "#111111" : C.inputBorder}`, borderRadius: 8, color: showInlineEditor ? "#111111" : C.textMuted, fontSize: 12, fontWeight: 700, cursor: "pointer", transition: "all 0.2s", whiteSpace: "nowrap" }}
               >
                 <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z" /></svg>
                 {showInlineEditor ? "Previous Score" : "Edit Resume"}
               </button>
               <button
                 onClick={() => setShowUpload(true)}
-                style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 7, minHeight: 34, padding: "8px 14px", background: "linear-gradient(135deg, #7c5cbf, #6b4db0)", border: "none", borderRadius: 8, color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer", boxShadow: "0 2px 8px rgba(107, 77, 176, 0.2)", whiteSpace: "nowrap" }}
+                style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 7, minHeight: 34, padding: "8px 14px", background: "linear-gradient(135deg, #111111, #111111)", border: "none", borderRadius: 8, color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer", boxShadow: "0 2px 8px rgba(17,17,17, 0.2)", whiteSpace: "nowrap" }}
               >
                 <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4"><path d={icons.upload} /></svg>
                 Upload CV
@@ -3103,24 +3100,24 @@ function JDMatchPage() {
             </button>
           </div>
           {showJDSetup && <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 12, marginTop: 16 }} className="jd-top-cards">
-            <div style={{ border: "1px solid rgba(107,77,176,0.16)", borderRadius: 18, padding: "16px 16px 14px", background: "linear-gradient(180deg, rgba(124,92,191,0.08), rgba(255,255,255,0.98))", boxShadow: "0 10px 26px rgba(107,77,176,0.08)" }}>
-              <div style={{ width: 44, height: 44, borderRadius: 14, background: "rgba(107,77,176,0.14)", color: C.accent, display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 12 }}>
+            <div style={{ border: "1px solid rgba(17,17,17,0.16)", borderRadius: 18, padding: "16px 16px 14px", background: "linear-gradient(180deg, rgba(17,17,17,0.08), rgba(255,255,255,0.98))", boxShadow: "0 10px 26px rgba(17,17,17,0.08)" }}>
+              <div style={{ width: 44, height: 44, borderRadius: 14, background: "rgba(17,17,17,0.14)", color: C.accent, display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 12 }}>
                 <svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d={icons.upload} /></svg>
               </div>
-              <div style={{ fontSize: 14, fontWeight: 800, color: "#0f172a", marginBottom: 4 }}>Upload Resume</div>
-              <div style={{ fontSize: 11.5, lineHeight: 1.55, color: "#64748b", marginBottom: 12 }}>Upload your resume to start job matching.</div>
-              <button onClick={() => setShowUpload(true)} style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "10px 12px", background: "linear-gradient(135deg, #7c5cbf, #6b4db0)", border: "none", borderRadius: 12, color: "#fff", fontSize: 12, fontWeight: 800, cursor: "pointer" }}>
+              <div style={{ fontSize: 14, fontWeight: 800, color: "#171717", marginBottom: 4 }}>Upload Resume</div>
+              <div style={{ fontSize: 11.5, lineHeight: 1.55, color: "#727272", marginBottom: 12 }}>Upload your resume to start job matching.</div>
+              <button onClick={() => setShowUpload(true)} style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "10px 12px", background: "linear-gradient(135deg, #111111, #111111)", border: "none", borderRadius: 12, color: "#fff", fontSize: 12, fontWeight: 800, cursor: "pointer" }}>
                 <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4"><path d={icons.upload} /></svg>
                 Upload Resume
               </button>
             </div>
-            <div style={{ border: "1px solid rgba(37,99,235,0.16)", borderRadius: 18, padding: "16px 16px 14px", background: "linear-gradient(180deg, rgba(59,130,246,0.07), rgba(255,255,255,0.98))", boxShadow: "0 10px 26px rgba(59,130,246,0.06)" }}>
-              <div style={{ width: 44, height: 44, borderRadius: 14, background: "rgba(59,130,246,0.12)", color: "#2563eb", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 12 }}>
+            <div style={{ border: "1px solid rgba(17,17,17,0.16)", borderRadius: 18, padding: "16px 16px 14px", background: "linear-gradient(180deg, rgba(17,17,17,0.07), rgba(255,255,255,0.98))", boxShadow: "0 10px 26px rgba(17,17,17,0.06)" }}>
+              <div style={{ width: 44, height: 44, borderRadius: 14, background: "rgba(17,17,17,0.12)", color: "#111111", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 12 }}>
                 <svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="8" y1="13" x2="16" y2="13" /><line x1="8" y1="17" x2="13" y2="17" /></svg>
               </div>
-              <div style={{ fontSize: 14, fontWeight: 800, color: "#0f172a", marginBottom: 4 }}>Paste Job Description</div>
-              <div style={{ fontSize: 11.5, lineHeight: 1.55, color: "#64748b", marginBottom: 12 }}>Paste the job description to compare your resume.</div>
-              <div style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "8px 10px", borderRadius: 999, background: "#eff6ff", color: "#1d4ed8", fontSize: 11, fontWeight: 700 }}>
+              <div style={{ fontSize: 14, fontWeight: 800, color: "#171717", marginBottom: 4 }}>Paste Job Description</div>
+              <div style={{ fontSize: 11.5, lineHeight: 1.55, color: "#727272", marginBottom: 12 }}>Paste the job description to compare your resume.</div>
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "8px 10px", borderRadius: 999, background: "#f5f5f5", color: "#111111", fontSize: 11, fontWeight: 700 }}>
                 <span>📌</span>
                 Paste JD and analyze below
               </div>
@@ -3130,7 +3127,7 @@ function JDMatchPage() {
 
         <div className="jd-page-sidebar-body" style={{ flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden", padding: showInlineEditor ? "16px 18px 20px" : "8px 24px 24px", display: "flex", flexDirection: "column", position: "relative" }}>
           {!hasResumeContent ? (
-            <div style={{ border: `1px solid ${C.border}`, borderRadius: 18, padding: 24, background: "#fff", boxShadow: "0 8px 24px rgba(15,23,42,0.05)" }}>
+            <div style={{ border: `1px solid ${C.border}`, borderRadius: 18, padding: 24, background: "#fff", boxShadow: "0 8px 24px rgba(23,23,23,0.05)" }}>
               <div style={{ fontSize: 22, marginBottom: 10 }}>📄</div>
               <div style={{ fontSize: 18, fontWeight: 800, color: C.text, marginBottom: 8 }}>No resume found yet</div>
               <div style={{ fontSize: 13, lineHeight: 1.6, color: C.textMuted, marginBottom: 18 }}>
@@ -3185,7 +3182,6 @@ function JDMatchPage() {
           template5Preview={template5Preview}
           setTemplate5Preview={setTemplate5Preview}
           previewRef={previewRef}
-          windowWidth={windowWidth}
         />
       </div>
 
@@ -3215,7 +3211,7 @@ function JDInlineEditor({ data, setData, update, activeSection, setActiveSection
   return (
     <div className="jd-inline-editor">
       <div className="jd-inline-editor-nav">
-        <div style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: 1, color: "#64748b", marginBottom: 10 }}>RESUME SECTIONS</div>
+        <div style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: 1, color: "#727272", marginBottom: 10 }}>RESUME SECTIONS</div>
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           {sideNav.map((section) => {
             const isActive = activeSection === section.id;
@@ -3225,10 +3221,10 @@ function JDInlineEditor({ data, setData, update, activeSection, setActiveSection
                 onClick={() => setActiveSection(section.id)}
                 style={{
                   width: "100%",
-                  border: isActive ? "1.5px solid #60a5fa" : "1px solid #dbe3ee",
+                  border: isActive ? "1.5px solid #2a2a2a" : "1px solid #e2e2e2",
                   borderRadius: 12,
-                  background: isActive ? "linear-gradient(135deg, #eff6ff, #ffffff)" : "#ffffff",
-                  color: isActive ? "#1d4ed8" : "#475569",
+                  background: isActive ? "linear-gradient(135deg, #f5f5f5, #ffffff)" : "#ffffff",
+                  color: isActive ? "#111111" : "#535353",
                   fontSize: 12,
                   fontWeight: 700,
                   padding: "10px 12px",
@@ -3237,7 +3233,7 @@ function JDInlineEditor({ data, setData, update, activeSection, setActiveSection
                   alignItems: "center",
                   gap: 8,
                   textAlign: "left",
-                  boxShadow: isActive ? "0 8px 18px rgba(37, 99, 235, 0.12)" : "0 4px 10px rgba(15,23,42,0.04)",
+                  boxShadow: isActive ? "0 8px 18px rgba(17,17,17, 0.12)" : "0 4px 10px rgba(23,23,23,0.04)",
                 }}
               >
                 <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d={section.icon} /></svg>
@@ -3248,7 +3244,7 @@ function JDInlineEditor({ data, setData, update, activeSection, setActiveSection
         </div>
       </div>
 
-      <div className="jd-inline-editor-form" style={{ minWidth: 0, border: "1px solid rgba(226,232,240,0.95)", borderRadius: 20, background: "rgba(255,255,255,0.92)", boxShadow: "0 18px 40px rgba(15,23,42,0.06)", padding: 18 }}>
+      <div className="jd-inline-editor-form" style={{ minWidth: 0, border: "1px solid rgba(231,231,231,0.95)", borderRadius: 20, background: "rgba(255,255,255,0.92)", boxShadow: "0 18px 40px rgba(23,23,23,0.06)", padding: 18 }}>
         {activeSection === "personal" && <PersonalForm data={data.personal} update={update} IS={IS} />}
         {activeSection === "summary" && <SummaryForm summary={data.summary} update={update} IS={IS} onGenerate={() => {}} loading={false} error="" />}
         {activeSection === "skills" && <SkillsForm skills={data.skills} setData={setData} IS={IS} CS={CS} />}
@@ -3263,71 +3259,45 @@ function JDInlineEditor({ data, setData, update, activeSection, setActiveSection
 }
 
 import HomePage from '../HomePage/HomePage.jsx';
-import CoverLetterBuilder from '../CoverLetterBuilder/CoverLetterBuilder.jsx';
 import Header from '../../components/Header/Header.jsx';
 import Footer from '../../components/Footer/Footer.jsx';
 import SEOHead from '../../components/SEO/SEOHead.jsx';
 import Steps from '../../components/Steps.jsx';
-import Networking from '../Networking/Networking.jsx';
-import JobPortals from '../JobPortals/JobPortals.jsx';
-import PrivacyPolicy from '../Legal/PrivacyPolicy.jsx';
-import TermsAndConditions from '../Legal/TermsAndConditions.jsx';
+import { HOME_SCHEMA, SEO_ROUTES } from "../../lib/seoRoutes";
+
+// Loaded only when the page is opened, so the first visit stays fast.
+const LatexEditor = lazy(() => import("../latex-editor/pages"));
+const CoverLetterBuilder = lazy(() => import("../CoverLetterBuilder/CoverLetterBuilder.jsx"));
+const Networking = lazy(() => import("../Networking/Networking.jsx"));
+const JobPortals = lazy(() => import("../JobPortals/JobPortals.jsx"));
+const PrivacyPolicy = lazy(() => import("../Legal/PrivacyPolicy.jsx"));
+const TermsAndConditions = lazy(() => import("../Legal/TermsAndConditions.jsx"));
 
 function App() {
   const location = useLocation();
+  // Open every page at its top. Country pages keep their place in the portal list.
+  const pageKey = location.pathname.split("/")[1];
+  useEffect(() => { window.scrollTo(0, 0); }, [pageKey]);
   const hideFooter = (location.pathname === "/builder" || location.pathname === "/ats-resume-builder" || location.pathname === "/jd-match" || location.pathname === "/cover-letter");
-  const siteUrl = import.meta.env.VITE_SITE_URL || "https://atsforge.co.in";
-  const homeSchema = [
-    {
-      "@context": "https://schema.org",
-      "@type": "Organization",
-      name: "ATSForge",
-      url: siteUrl,
-      logo: `${siteUrl}/high-resolution-color-logo.png`,
-    },
-    {
-      "@context": "https://schema.org",
-      "@type": "WebSite",
-      name: "ATSForge",
-      url: siteUrl,
-      potentialAction: {
-        "@type": "SearchAction",
-        target: `${siteUrl}/job-portals`,
-        "query-input": "required name=search_term_string",
-      },
-    },
-    {
-      "@context": "https://schema.org",
-      "@type": "SoftwareApplication",
-      name: "ATSForge",
-      applicationCategory: "BusinessApplication",
-      operatingSystem: "Web",
-      offers: {
-        "@type": "Offer",
-        price: "0",
-        priceCurrency: "USD",
-      },
-      description: "ATS-friendly resume builder, professional cover letter generator, personalized cold email and cold DM generator, LaTeX editor, and 100+ job portal directory.",
-    },
-  ];
-
   return (
     <>
       <Header />
+      <Suspense fallback={<div style={{ minHeight: "70vh" }} />}>
       <Routes>
-        <Route path="/" element={<><SEOHead title="ATS Resume Builder, Cover Letter, Cold Email and 100+ Job Portals" description="ATSForge is a job-search suite with an ATS friendly resume builder, professional cover letter generator, personalized cold email and cold DM tools, LaTeX editor, and 100+ job portal links." path="/" keywords="ATS resume builder, ATS friendly resume builder, professional cover letter generator, cold email generator, cold DM generator, personalized outreach, 100+ job portals" schema={homeSchema} /><HomePage /></>} />
-        <Route path="/ats-resume-builder" element={<><SEOHead title="ATS Friendly Resume Builder" description="Create ATS-friendly resumes with templates, resume upload auto-fill, keyword optimization, PDF export, and professional formatting for modern hiring systems." path="/ats-resume-builder" keywords="ATS friendly resume builder, ATS resume builder, resume templates, resume upload autofill, professional resume builder" /><ResumeBuilder /></>} />
-        <Route path="/jd-match" element={<><SEOHead title="JD Match Analyzer" description="Match your saved resume against a job description, find missing keywords, and apply AI suggestions with a full live preview." path="/jd-match" keywords="JD match analyzer, resume keyword match, job description analyzer, ATS keyword matching" /><JDMatchPage /></>} />
+        <Route path="/" element={<><SEOHead path="/" {...SEO_ROUTES["/"]} schema={HOME_SCHEMA} /><HomePage /></>} />
+        <Route path="/ats-resume-builder" element={<><SEOHead path="/ats-resume-builder" {...SEO_ROUTES["/ats-resume-builder"]} /><ResumeBuilder /></>} />
+        <Route path="/jd-match" element={<><SEOHead path="/jd-match" {...SEO_ROUTES["/jd-match"]} /><JDMatchPage /></>} />
         <Route path="/builder" element={<Navigate to="/ats-resume-builder" replace state={location.state} />} />
-        <Route path="/cover-letter" element={<><SEOHead title="Professional Cover Letter Generator" description="Generate professional cover letters tailored to your resume and target role with editable output, formatting controls, and PDF export support." path="/cover-letter" keywords="professional cover letter generator, AI cover letter, cover letter builder, job application cover letter" /><CoverLetterBuilder /></>} />
-        <Route path="/latex-editor" element={<><SEOHead title="LaTeX Resume Editor" description="Write, edit, and compile LaTeX resumes with ready-made templates, live preview, and downloadable PDF output for technical and academic applications." path="/latex-editor" keywords="LaTeX resume editor, LaTeX CV builder, LaTeX resume templates, technical resume editor" /><LatexEditor /></>} />
-        <Route path="/steps" element={<><SEOHead title="How ATSForge Works" description="See the simple step-by-step workflow for building ATS-optimized resumes, cover letters, and job-search assets with ATSForge." path="/steps" keywords="how ATS resume builder works, resume builder steps, ATSForge workflow" /><Steps /></>} />
-        <Route path="/network-outreach" element={<><SEOHead title="Cold DM and Cold Email Generator" description="Create personalized cold DMs and cold emails based on your profile, target company, and role to improve networking outreach and referral requests." path="/network-outreach" keywords="cold DM generator, cold email generator, personalized outreach, referral email generator, networking message generator" /><Networking /></>} />
+        <Route path="/cover-letter" element={<><SEOHead path="/cover-letter" {...SEO_ROUTES["/cover-letter"]} /><CoverLetterBuilder /></>} />
+        <Route path="/latex-editor" element={<><SEOHead path="/latex-editor" {...SEO_ROUTES["/latex-editor"]} /><LatexEditor /></>} />
+        <Route path="/steps" element={<><SEOHead path="/steps" {...SEO_ROUTES["/steps"]} /><Steps /></>} />
+        <Route path="/network-outreach" element={<><SEOHead path="/network-outreach" {...SEO_ROUTES["/network-outreach"]} /><Networking /></>} />
         <Route path="/networking" element={<Navigate to="/network-outreach" replace state={location.state} />} />
-        <Route path="/job-portals" element={<><SEOHead title="100+ Job Portal Links" description="Explore 100+ job portals across India, global markets, remote work, tech jobs, internships, freelance roles, and region-specific hiring platforms." path="/job-portals" keywords="100+ job portals, job portal links, job sites, tech job portals, remote job boards, internship platforms" /><JobPortals /></>} />
-        <Route path="/privacy-policy" element={<><SEOHead title="Privacy Policy" description="Read the ATSForge Privacy Policy to understand how information is handled when using the resume builder, cover letter generator, LaTeX editor, and networking tools." path="/privacy-policy" keywords="ATSForge privacy policy, privacy policy" /><PrivacyPolicy /></>} />
-        <Route path="/terms-and-conditions" element={<><SEOHead title="Terms and Conditions" description="Read the ATSForge Terms and Conditions for the resume builder, cover letter generator, LaTeX editor, networking features, and job portal resources." path="/terms-and-conditions" keywords="ATSForge terms and conditions, terms and conditions" /><TermsAndConditions /></>} />
+        <Route path="/job-portals/:country?" element={<JobPortals />} />
+        <Route path="/privacy-policy" element={<><SEOHead path="/privacy-policy" {...SEO_ROUTES["/privacy-policy"]} /><PrivacyPolicy /></>} />
+        <Route path="/terms-and-conditions" element={<><SEOHead path="/terms-and-conditions" {...SEO_ROUTES["/terms-and-conditions"]} /><TermsAndConditions /></>} />
       </Routes>
+      </Suspense>
       {!hideFooter && <Footer />}
     </>
   );
@@ -3363,7 +3333,6 @@ function useResumeWorkspace() {
   const [resumeFontSize, setResumeFontSize] = useState(9);
   const [resumeLineHeight, setResumeLineHeight] = useState(1.45);
   const [template5Preview, setTemplate5Preview] = useState({ pdfUrl: null, isCompiling: false, errors: [], latexCode: "" });
-  const [windowWidth, setWindowWidth] = useState(typeof window !== "undefined" ? window.innerWidth : 1200);
   const previewRef = useRef(null);
   const fetchLockRef = useRef(null);
   const resumeScore = calculateResumeScore(data, { parseMeta, aiReview: resumeAiReview });
@@ -3444,12 +3413,6 @@ function useResumeWorkspace() {
     };
   }, [fetchResumeFromDB]);
 
-  useEffect(() => {
-    const onResize = () => setWindowWidth(window.innerWidth);
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
-
   useEffect(() => { loadFont(headingFont); loadFont(bodyFont); }, [headingFont, bodyFont]);
   useEffect(() => { localStorage.setItem("resume-heading-font", headingFont.id); }, [headingFont]);
   useEffect(() => { localStorage.setItem("resume-body-font", bodyFont.id); }, [bodyFont]);
@@ -3510,9 +3473,9 @@ function useResumeWorkspace() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            model: "llama-3.1-8b-instant",
+            ...AI_OPTIONS,
             temperature: 0.1,
-            max_tokens: 500,
+            max_tokens: 1200,
             response_format: { type: "json_object" },
             messages: [
               { role: "system", content: "You are a resume language reviewer. Return only JSON. Review clarity and specificity of resume writing. Never return a final ATS score." },
@@ -3593,7 +3556,7 @@ function useResumeWorkspace() {
     showTips, setShowTips, activeTemplate, setActiveTemplate, headingFont, setHeadingFont, bodyFont, setBodyFont,
     isSaving, isFetching, saveMessage, handleSaveToDb, handleParsed, handleResumeDownload, isPdfDownloading, zoom, setZoom,
     resumeFontSize, setResumeFontSize, resumeLineHeight, setResumeLineHeight, template5Preview, setTemplate5Preview,
-    previewRef, windowWidth, resumeScore, resumeAiStatus
+    previewRef, resumeScore, resumeAiStatus
   };
 }
 
@@ -3791,6 +3754,9 @@ function ResumeBuilder() {
       navigate("/jd-match", { replace: true });
       window.history.replaceState({}, document.title);
     }
+    if (location.state?.template) {
+      setActiveTemplate(location.state.template);
+    }
     if (location.state?.openUpload) {
       setShowUpload(true);
       window.history.replaceState({}, document.title);
@@ -3809,7 +3775,6 @@ function ResumeBuilder() {
   const [isDragging, setIsDragging] = useState(false);
   const [mobileTab, setMobileTab] = useState("form"); // "form" | "preview" | "sections"
   const [sectionDrawerOpen, setSectionDrawerOpen] = useState(false);
-  const [windowWidth, setWindowWidth] = useState(typeof window !== "undefined" ? window.innerWidth : 1200);
   const [clJD, setClJD] = useState("");
   const [clTone, setClTone] = useState("Professional");
   const [clLength, setClLength] = useState("Medium");
@@ -3832,16 +3797,13 @@ function ResumeBuilder() {
   const resumeScore = calculateResumeScore(data, { parseMeta, aiReview: resumeAiReview });
   const jdScore = jdState.analysis ? calculateJDScore(data, jdState.analysis) : null;
 
-  useEffect(() => {
-    const onResize = () => setWindowWidth(window.innerWidth);
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
 
   useEffect(() => {
     if (!isDragging) return;
     const handleMouseMove = (e) => {
-      let w = e.clientX - 58;
+      const siteZoom = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--zoom")) || 1;
+      const formLeft = document.querySelector(".rb-form-panel")?.getBoundingClientRect().left || 0;
+      let w = (e.clientX - formLeft) / siteZoom;
       if (w < 250) w = 250;
       if (w > 1000) w = 1000;
       setFormWidth(w);
@@ -3935,9 +3897,9 @@ function ResumeBuilder() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            model: "llama-3.1-8b-instant",
+            ...AI_OPTIONS,
             temperature: 0.1,
-            max_tokens: 500,
+            max_tokens: 1200,
             response_format: { type: "json_object" },
             messages: [
               {
@@ -3999,8 +3961,8 @@ ${snapshot.fullText}`
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: "llama-3.1-8b-instant", max_tokens: 1000,
-          messages: [{ role: "system", content: "You are a professional resume writer. Write concise, ATS-friendly summaries." }, { role: "user", content: `Write a professional resume summary (2-3 sentences, ATS-friendly) for:\nName: ${data.personal.name || "Professional"}\nTitle: ${data.personal.title || ""}\nExperience: ${expText || "fresher"}\nSkills: ${skillText}\nKeep it concise, impactful, avoid first-person. Output only the summary text.` }]
+          ...AI_OPTIONS, max_tokens: 1000,
+          messages: [{ role: "system", content: "You are a professional resume writer. Write concise, ATS-friendly summaries." + TEXT_RULES }, { role: "user", content: `Write a professional resume summary (2-3 sentences, ATS-friendly) for:\nName: ${data.personal.name || "Professional"}\nTitle: ${data.personal.title || ""}\nExperience: ${expText || "fresher"}\nSkills: ${skillText}\nKeep it concise, impactful, avoid first-person. Output only the summary text.` }]
         })
       });
       const json = await resp.json();
@@ -4023,12 +3985,12 @@ ${snapshot.fullText}`
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: "llama-3.1-8b-instant",
+          ...AI_OPTIONS,
           max_tokens: 1400,
           messages: [
             {
               role: "system",
-              content: "You write concise, ATS-aware cover letters. Return only the letter text."
+              content: "You write concise, ATS-aware cover letters. Return only the letter text." + TEXT_RULES
             },
             {
               role: "user",
@@ -4077,9 +4039,9 @@ ${clJD}`
     try {
       const node = document.createElement("div");
       node.style.cssText = "position:absolute;left:0;top:0;width:794px;background:#fff;z-index:-9999;pointer-events:none;";
-      node.innerHTML = `<div style="padding:36px;font-family:${clBodyFont};font-size:${clFontSize}pt;line-height:${clLineHeight};color:#111827;background:#ffffff;">
+      node.innerHTML = `<div style="padding:36px;font-family:${clBodyFont};font-size:${clFontSize}pt;line-height:${clLineHeight};color:#181818;background:#ffffff;">
         <div style="font-family:${clHeadingFont};font-size:24pt;font-weight:700;margin-bottom:8px;">${data.personal.name || "Your Name"}</div>
-        <div style="font-size:10pt;color:#64748b;margin-bottom:18px;">${[data.personal.email, data.personal.phone, data.personal.location].filter(Boolean).join(" · ")}</div>
+        <div style="font-size:10pt;color:#727272;margin-bottom:18px;">${[data.personal.email, data.personal.phone, data.personal.location].filter(Boolean).join(" · ")}</div>
         <div style="white-space:pre-wrap;">${cleanCoverLetter(coverLetter, data.personal.name)}</div>
       </div>`;
       document.body.appendChild(node);
@@ -4133,11 +4095,11 @@ ${clJD}`
     { id: "achievements", label: "Awards", icon: icons.award },
   ];
 
-  const IS = { width: "100%", padding: "11px 14px", background: "#f8fafc", border: `1px solid #cbd5e1`, borderRadius: 10, color: C.text, fontSize: 13, outline: "none", boxSizing: "border-box", transition: "all 0.2s ease", boxShadow: "inset 0 3px 6px rgba(0,0,0,0.06), inset 0 0 4px rgba(0,0,0,0.02), 0 1px 0 rgba(255,255,255,0.8)" };
-  const CS = { background: "#ffffff", border: `1px solid #e2e8f0`, borderRadius: 14, padding: 18, marginBottom: 16, boxShadow: "0 4px 10px rgba(0,0,0,0.05), 0 1px 3px rgba(0,0,0,0.03), inset 0 2px 0 rgba(255,255,255,1), inset 0 -2px 0 rgba(0,0,0,0.02)" };
+  const IS = { width: "100%", padding: "11px 14px", background: "#fafafa", border: `1px solid #d4d4d4`, borderRadius: 10, color: C.text, fontSize: 13, outline: "none", boxSizing: "border-box", transition: "all 0.2s ease", boxShadow: "inset 0 3px 6px rgba(0,0,0,0.06), inset 0 0 4px rgba(0,0,0,0.02), 0 1px 0 rgba(255,255,255,0.8)" };
+  const CS = { background: "#ffffff", border: `1px solid #e7e7e7`, borderRadius: 14, padding: 18, marginBottom: 16, boxShadow: "0 4px 10px rgba(0,0,0,0.05), 0 1px 3px rgba(0,0,0,0.03), inset 0 2px 0 rgba(255,255,255,1), inset 0 -2px 0 rgba(0,0,0,0.02)" };
 
   return (
-    <div className="rb-layout" style={{ display: "flex", height: "100vh", background: C.appBg, fontFamily: "'Sora', sans-serif", overflow: "hidden", position: "relative" }}>
+    <div className="rb-layout" style={{ display: "flex", height: "calc(var(--screen) - 72px)", background: C.appBg, fontFamily: "'Faculty Glyphic', 'Segoe UI', system-ui, sans-serif", overflow: "hidden", position: "relative" }}>
       {/* Loading Overlay for Initial Fetch */}
       {isFetching && !data.personal.name && (
         <div style={{ position: "absolute", inset: 0, background: "rgba(255,255,255,0.85)", zIndex: 1000, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", backdropFilter: "blur(4px)" }}>
@@ -4164,21 +4126,21 @@ ${clJD}`
 
       {/* ── Mobile ATS strip (tablet/mobile) ── */}
       <div className="rb-mobile-ats">
-        <svg width={14} height={14} viewBox="0 0 36 36"><circle cx="18" cy="18" r="15.9" fill="transparent" stroke="#e5e7eb" strokeWidth="3"/><circle cx="18" cy="18" r="15.9" fill="transparent" stroke={C.accent} strokeWidth="3" strokeDasharray={`${resumeScore.overall}, 100`} strokeLinecap="round" style={{ transform: "rotate(-90deg)", transformOrigin: "50% 50%" }}/></svg>
-        ATS Score: <span style={{ fontSize: 13, color: resumeScore.overall >= 75 ? "#15803d" : resumeScore.overall >= 50 ? "#b45309" : "#b91c1c" }}>{resumeScore.overall}/100</span>
+        <svg width={14} height={14} viewBox="0 0 36 36"><circle cx="18" cy="18" r="15.9" fill="transparent" stroke="#e7e7e7" strokeWidth="3"/><circle cx="18" cy="18" r="15.9" fill="transparent" stroke={C.accent} strokeWidth="3" strokeDasharray={`${resumeScore.overall}, 100`} strokeLinecap="round" style={{ transform: "rotate(-90deg)", transformOrigin: "50% 50%" }}/></svg>
+        ATS Score: <span style={{ fontSize: 13, color: resumeScore.overall >= 75 ? "#15803d" : resumeScore.overall >= 50 ? "#111111" : "#b91c1c" }}>{resumeScore.overall}/100</span>
         {resumeScore.tips.length > 0 && <span style={{ fontSize: 10, color: C.textMuted, fontWeight: 400 }}>· {resumeScore.tips[0]}</span>}
       </div>
 
       {/* ── Sidebar with Icons + Labels ── */}
-      <div className="rb-sidebar" style={{ width: 200, background: C.sidebarBg, borderRight: `1px solid ${C.border}`, display: "flex", flexDirection: "column", alignItems: "center", paddingTop: 40, gap: 2, boxShadow: "1px 0 4px rgba(0,0,0,0.02)", fontFamily: "'Sora', sans-serif", zIndex: 10 }}>
+      <div className="rb-sidebar" style={{ width: 200, background: C.sidebarBg, borderRight: `1px solid ${C.border}`, display: "flex", flexDirection: "column", alignItems: "center", paddingTop: 40, gap: 2, boxShadow: "1px 0 4px rgba(0,0,0,0.02)", fontFamily: "'Faculty Glyphic', 'Segoe UI', system-ui, sans-serif", zIndex: 10 }}>
 
         {/* ATS Score Circular */}
         <div className="rb-ats-score" style={{ display: "flex", flexDirection: "column", alignItems: "center", marginBottom: 20 }}>
           <div style={{ fontSize: 11, fontWeight: 800, color: "#000", letterSpacing: 1.2, marginBottom: 10, marginTop: -12 }} className="rb-ats-label">ATS SCORE</div>
-          <div style={{ background: "#ffffff", border: `1.5px solid ${C.accentBorder}`, borderRadius: 16, padding: "14px 16px", display: "flex", flexDirection: "column", alignItems: "center", gap: 6, boxShadow: "0 4px 12px rgba(107,77,176,0.08)", width: "88%", boxSizing: "border-box" }}>
+          <div style={{ background: "#ffffff", border: `1.5px solid ${C.accentBorder}`, borderRadius: 16, padding: "14px 16px", display: "flex", flexDirection: "column", alignItems: "center", gap: 6, boxShadow: "0 4px 12px rgba(17,17,17,0.08)", width: "88%", boxSizing: "border-box" }}>
             <div style={{ position: "relative", width: 100, height: 100, display: "flex", alignItems: "center", justifyContent: "center" }}>
               <svg width="100" height="100" viewBox="0 0 36 36" style={{ transform: "rotate(-90deg)" }}>
-                <circle cx="18" cy="18" r="15.91549430918954" fill="transparent" stroke="#e5e7eb" strokeWidth="2.5"></circle>
+                <circle cx="18" cy="18" r="15.91549430918954" fill="transparent" stroke="#e7e7e7" strokeWidth="2.5"></circle>
                 <circle cx="18" cy="18" r="15.91549430918954" fill="transparent" stroke={C.accent} strokeWidth="2.5" strokeDasharray={`${resumeScore.overall}, 100`} strokeLinecap="round" style={{ transition: "stroke-dasharray 0.5s ease" }}></circle>
               </svg>
               <div style={{ position: "absolute", fontSize: 24, fontWeight: 900, color: "#000" }}>{resumeScore.overall}</div>
@@ -4197,16 +4159,16 @@ ${clJD}`
                   ["ATS Parse Safety", resumeScore.factors.parseSafety],
                   ["Language Quality", resumeScore.factors.languageQuality],
                 ].map(([label, value]) => (
-                  <div key={label} style={{ display: "flex", justifyContent: "space-between", gap: 8, color: "#475569" }}>
-                    <span>{label}</span><strong style={{ color: "#0f172a" }}>{value}</strong>
+                  <div key={label} style={{ display: "flex", justifyContent: "space-between", gap: 8, color: "#535353" }}>
+                    <span>{label}</span><strong style={{ color: "#171717" }}>{value}</strong>
                   </div>
                 ))}
               </div>
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 8, color: "#475569", marginBottom: resumeScore.tips.length ? 8 : 0 }}>
-                <span>Parse Confidence</span><strong style={{ color: "#0f172a" }}>{resumeScore.confidence}</strong>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8, color: "#535353", marginBottom: resumeScore.tips.length ? 8 : 0 }}>
+                <span>Parse Confidence</span><strong style={{ color: "#171717" }}>{resumeScore.confidence}</strong>
               </div>
               {resumeScore.tips.map((t, i) => (
-                <div key={i} style={{ color: "#92400e", marginBottom: 3, display: "flex", alignItems: "flex-start", gap: 5, lineHeight: 1.3 }}>
+                <div key={i} style={{ color: "#111111", marginBottom: 3, display: "flex", alignItems: "flex-start", gap: 5, lineHeight: 1.3 }}>
                   <span style={{ fontSize: 10 }}>⚡</span><span>{t}</span>
                 </div>
               ))}
@@ -4216,15 +4178,15 @@ ${clJD}`
         {jdScore && (
           <div className="rb-ats-score" style={{ display: "flex", flexDirection: "column", alignItems: "center", marginBottom: 20 }}>
             <div style={{ fontSize: 11, fontWeight: 800, color: "#000", letterSpacing: 1.2, marginBottom: 10, marginTop: -12 }} className="rb-ats-label">JD MATCH</div>
-            <div style={{ background: "#ffffff", border: "1.5px solid rgba(37,99,235,0.18)", borderRadius: 16, padding: "14px 16px", display: "flex", flexDirection: "column", alignItems: "center", gap: 6, boxShadow: "0 4px 12px rgba(37,99,235,0.08)", width: "88%", boxSizing: "border-box" }}>
+            <div style={{ background: "#ffffff", border: "1.5px solid rgba(17,17,17,0.18)", borderRadius: 16, padding: "14px 16px", display: "flex", flexDirection: "column", alignItems: "center", gap: 6, boxShadow: "0 4px 12px rgba(17,17,17,0.08)", width: "88%", boxSizing: "border-box" }}>
               <div style={{ position: "relative", width: 100, height: 100, display: "flex", alignItems: "center", justifyContent: "center" }}>
                 <svg width="100" height="100" viewBox="0 0 36 36" style={{ transform: "rotate(-90deg)" }}>
-                  <circle cx="18" cy="18" r="15.91549430918954" fill="transparent" stroke="#e5e7eb" strokeWidth="2.5"></circle>
-                  <circle cx="18" cy="18" r="15.91549430918954" fill="transparent" stroke="#2563eb" strokeWidth="2.5" strokeDasharray={`${jdScore.overall}, 100`} strokeLinecap="round" style={{ transition: "stroke-dasharray 0.5s ease" }}></circle>
+                  <circle cx="18" cy="18" r="15.91549430918954" fill="transparent" stroke="#e7e7e7" strokeWidth="2.5"></circle>
+                  <circle cx="18" cy="18" r="15.91549430918954" fill="transparent" stroke="#111111" strokeWidth="2.5" strokeDasharray={`${jdScore.overall}, 100`} strokeLinecap="round" style={{ transition: "stroke-dasharray 0.5s ease" }}></circle>
                 </svg>
-                <div style={{ position: "absolute", fontSize: 24, fontWeight: 900, color: "#0f172a" }}>{jdScore.overall}</div>
+                <div style={{ position: "absolute", fontSize: 24, fontWeight: 900, color: "#171717" }}>{jdScore.overall}</div>
               </div>
-              <button onClick={() => navigate("/jd-match")} style={{ background: "none", border: "none", cursor: "pointer", color: "#2563eb", display: "flex", alignItems: "center", gap: 3, fontSize: 11, fontWeight: 700 }}>
+              <button onClick={() => navigate("/jd-match")} style={{ background: "none", border: "none", cursor: "pointer", color: "#111111", display: "flex", alignItems: "center", gap: 3, fontSize: 11, fontWeight: 700 }}>
                 <svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d={icons.info} /></svg> {jdScore.label}
               </button>
             </div>
@@ -4235,7 +4197,7 @@ ${clJD}`
             style={{
               width: "88%",
               height: 42,
-              border: activeSection === s.id ? `1.5px solid ${C.accent}` : "1px solid #d1d5db",
+              border: activeSection === s.id ? `1.5px solid ${C.accent}` : "1px solid #d5d5d5",
               cursor: "pointer",
               borderRadius: 10,
               display: "flex",
@@ -4243,12 +4205,12 @@ ${clJD}`
               gap: 10,
               paddingLeft: 16,
               background: activeSection === s.id ? `linear-gradient(145deg, ${C.accentLight}, #ffffff)` : "linear-gradient(145deg, #ffffff, #f3f4f6)",
-              color: activeSection === s.id ? C.accent : "#4b5563",
+              color: activeSection === s.id ? C.accent : "#545454",
               transition: "all 0.15s ease",
               fontSize: 13,
               fontWeight: 600,
               boxShadow: activeSection === s.id
-                ? "0 4px 10px rgba(124, 58, 237, 0.2), inset 0 2px 0 rgba(255,255,255,0.8), inset 0 -2px 0 rgba(124, 58, 237, 0.1)"
+                ? "0 4px 10px rgba(17,17,17, 0.2), inset 0 2px 0 rgba(255,255,255,0.8), inset 0 -2px 0 rgba(17,17,17, 0.1)"
                 : "0 4px 6px rgba(0,0,0,0.06), 0 1px 3px rgba(0,0,0,0.05), inset 0 2px 0 rgba(255,255,255,1), inset 0 -2px 0 rgba(0,0,0,0.02)",
               transform: activeSection === s.id ? "translateY(2px)" : "translateY(0)",
               marginBottom: 8
@@ -4270,7 +4232,7 @@ ${clJD}`
       <div className="rb-form-panel" style={{ width: formWidth, flexShrink: 0, background: C.panelBg, borderRight: `none`, display: "flex", flexDirection: "column", overflow: "hidden" }}>
 
         {/* Header with Upload button */}
-        <div style={{ padding: "16px 20px 14px", borderBottom: `1px solid ${C.border}`, fontFamily: "'Sora', sans-serif" }}>
+        <div style={{ padding: "16px 20px 14px", borderBottom: `1px solid ${C.border}`, fontFamily: "'Faculty Glyphic', 'Segoe UI', system-ui, sans-serif" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <button
               onClick={() => setShowOptimization(true)}
@@ -4281,14 +4243,14 @@ ${clJD}`
                 justifyContent: "center",
                 minHeight: 34,
                 padding: "7px 12px",
-                background: "linear-gradient(135deg, #fdf4ff, #eef2ff)",
+                background: "linear-gradient(135deg, #f7f7f7, #f2f2f2)",
                 border: `1.5px solid ${C.accentBorder}`,
                 borderRadius: 12,
                 color: C.accent,
                 fontSize: 12,
                 fontWeight: 800,
                 cursor: "pointer",
-                boxShadow: "0 8px 20px rgba(107, 77, 176, 0.12)",
+                boxShadow: "0 8px 20px rgba(17,17,17, 0.12)",
                 whiteSpace: "nowrap",
                 flexShrink: 0,
               }}
@@ -4322,7 +4284,7 @@ ${clJD}`
               </button>
               {/* Upload Resume button */}
               <button onClick={() => setShowUpload(true)}
-                style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 7, minHeight: 34, padding: "6px 12px", background: "linear-gradient(135deg, #7c5cbf, #6b4db0)", border: "none", borderRadius: 8, color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer", boxShadow: "0 2px 8px rgba(107, 77, 176, 0.2)", whiteSpace: "nowrap", flexShrink: 0 }}>
+                style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 7, minHeight: 34, padding: "6px 12px", background: "linear-gradient(135deg, #111111, #111111)", border: "none", borderRadius: 8, color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer", boxShadow: "0 2px 8px rgba(17,17,17, 0.2)", whiteSpace: "nowrap", flexShrink: 0 }}>
                 <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d={icons.upload} /></svg>
                 Upload CV
               </button>
@@ -4366,7 +4328,7 @@ ${clJD}`
         {activeSection === "coverLetter" ? (
           <>
             {/* Cover Letter Toolbar */}
-            <div style={{ padding: "9px 18px", background: "#fff", borderBottom: "1px solid #e3e8ef", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <div style={{ padding: "9px 18px", background: "#fff", borderBottom: "1px solid #e7e7e7", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               {/* Template selector */}
               <div style={{ display: "flex", gap: 5, marginRight: 8 }}>
                 {[
@@ -4375,28 +4337,28 @@ ${clJD}`
                   { id: "minimal", label: "Minimal", icon: <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="3" y1="8" x2="21" y2="8" /><line x1="3" y1="16" x2="13" y2="16" /></svg> }
                 ].map(t => (
                   <button key={t.id} onClick={() => setClTemplate(t.id)} title={t.label}
-                    style={{ width: 70, height: 42, border: `1.5px solid ${clTemplate === t.id ? "#2563eb" : "#e3e8ef"}`, borderRadius: 8, background: clTemplate === t.id ? "#eff6ff" : "#fff", color: clTemplate === t.id ? "#2563eb" : "#6b7688", cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 3 }}>
+                    style={{ width: 70, height: 42, border: `1.5px solid ${clTemplate === t.id ? "#111111" : "#e7e7e7"}`, borderRadius: 8, background: clTemplate === t.id ? "#f5f5f5" : "#fff", color: clTemplate === t.id ? "#111111" : "#757575", cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 3 }}>
                     {t.icon}
                     <span style={{ fontSize: 9, fontWeight: 700 }}>{t.label}</span>
                   </button>
                 ))}
               </div>
-              <button onClick={() => setShowClFontPanel(v => !v)} style={{ padding: "5px 12px", background: showClFontPanel ? "#eff6ff" : "#fff", border: `1.5px solid ${showClFontPanel ? "#2563eb" : "#e3e8ef"}`, borderRadius: 7, color: showClFontPanel ? "#2563eb" : "#6b7688", fontSize: 12, fontWeight: 600, cursor: "pointer" }}>🔤 Fonts</button>
+              <button onClick={() => setShowClFontPanel(v => !v)} style={{ padding: "5px 12px", background: showClFontPanel ? "#f5f5f5" : "#fff", border: `1.5px solid ${showClFontPanel ? "#111111" : "#e7e7e7"}`, borderRadius: 7, color: showClFontPanel ? "#111111" : "#757575", fontSize: 12, fontWeight: 600, cursor: "pointer" }}>🔤 Fonts</button>
               <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                <button onClick={() => setClFontSize(v => Math.max(9, v - 0.5))} style={{ width: 26, height: 26, border: "1px solid #e3e8ef", borderRadius: 6, background: "#fff", cursor: "pointer", fontSize: 14, color: "#6b7688", display: "flex", alignItems: "center", justifyContent: "center" }}>−</button>
-                <span style={{ fontSize: 12, color: "#1a2332", fontWeight: 600, minWidth: 32, textAlign: "center" }}>{clFontSize}pt</span>
-                <button onClick={() => setClFontSize(v => Math.min(14, v + 0.5))} style={{ width: 26, height: 26, border: "1px solid #e3e8ef", borderRadius: 6, background: "#fff", cursor: "pointer", fontSize: 14, color: "#6b7688", display: "flex", alignItems: "center", justifyContent: "center" }}>+</button>
+                <button onClick={() => setClFontSize(v => Math.max(9, v - 0.5))} style={{ width: 26, height: 26, border: "1px solid #e7e7e7", borderRadius: 6, background: "#fff", cursor: "pointer", fontSize: 14, color: "#757575", display: "flex", alignItems: "center", justifyContent: "center" }}>−</button>
+                <span style={{ fontSize: 12, color: "#222222", fontWeight: 600, minWidth: 32, textAlign: "center" }}>{clFontSize}pt</span>
+                <button onClick={() => setClFontSize(v => Math.min(14, v + 0.5))} style={{ width: 26, height: 26, border: "1px solid #e7e7e7", borderRadius: 6, background: "#fff", cursor: "pointer", fontSize: 14, color: "#757575", display: "flex", alignItems: "center", justifyContent: "center" }}>+</button>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                <span style={{ fontSize: 11, color: "#9aa3af" }}>Spacing</span>
+                <span style={{ fontSize: 11, color: "#a2a2a2" }}>Spacing</span>
                 {[1.5, 1.8, 2.0].map(lh => (
-                  <button key={lh} onClick={() => setClLineHeight(lh)} style={{ padding: "4px 8px", background: clLineHeight === lh ? "#eff6ff" : "#fff", border: `1px solid ${clLineHeight === lh ? "#2563eb" : "#e3e8ef"}`, borderRadius: 5, color: clLineHeight === lh ? "#2563eb" : "#6b7688", fontSize: 11, cursor: "pointer" }}>{lh}</button>
+                  <button key={lh} onClick={() => setClLineHeight(lh)} style={{ padding: "4px 8px", background: clLineHeight === lh ? "#f5f5f5" : "#fff", border: `1px solid ${clLineHeight === lh ? "#111111" : "#e7e7e7"}`, borderRadius: 5, color: clLineHeight === lh ? "#111111" : "#757575", fontSize: 11, cursor: "pointer" }}>{lh}</button>
                 ))}
               </div>
-              <button onClick={() => setClEditMode(v => !v)} style={{ padding: "5px 12px", background: clEditMode ? "#eff6ff" : "#fff", border: `1.5px solid ${clEditMode ? "#2563eb" : "#e3e8ef"}`, borderRadius: 7, color: clEditMode ? "#2563eb" : "#6b7688", fontSize: 12, fontWeight: 600, cursor: "pointer" }}>{clEditMode ? "👁 View Mode" : "✏️ Edit Letter"}</button>
+              <button onClick={() => setClEditMode(v => !v)} style={{ padding: "5px 12px", background: clEditMode ? "#f5f5f5" : "#fff", border: `1.5px solid ${clEditMode ? "#111111" : "#e7e7e7"}`, borderRadius: 7, color: clEditMode ? "#111111" : "#757575", fontSize: 12, fontWeight: 600, cursor: "pointer" }}>{clEditMode ? "👁 View Mode" : "✏️ Edit Letter"}</button>
               <div style={{ flex: 1 }} />
-              <button onClick={handleCopyCL} style={{ padding: "5px 13px", background: "#fff", border: "1.5px solid #e3e8ef", borderRadius: 7, color: clCopied ? "#15803d" : "#6b7688", fontSize: 12, fontWeight: 600, cursor: "pointer" }}>{clCopied ? "✅ Copied!" : "📋 Copy"}</button>
-              <button onClick={downloadCoverLetterPDF} disabled={!coverLetter || clDownloading} style={{ padding: "5px 16px", background: coverLetter && !clDownloading ? "#fff" : "#f3f4f6", border: `1.5px solid ${coverLetter && !clDownloading ? "#2563eb" : "#e3e8ef"}`, borderRadius: 7, color: coverLetter && !clDownloading ? "#2563eb" : "#9ca3af", fontSize: 12, fontWeight: 700, cursor: coverLetter && !clDownloading ? "pointer" : "not-allowed", display: "flex", alignItems: "center", gap: 5, opacity: clDownloading ? 0.7 : 1 }}>
+              <button onClick={handleCopyCL} style={{ padding: "5px 13px", background: "#fff", border: "1.5px solid #e7e7e7", borderRadius: 7, color: clCopied ? "#15803d" : "#757575", fontSize: 12, fontWeight: 600, cursor: "pointer" }}>{clCopied ? "✅ Copied!" : "📋 Copy"}</button>
+              <button onClick={downloadCoverLetterPDF} disabled={!coverLetter || clDownloading} style={{ padding: "5px 16px", background: coverLetter && !clDownloading ? "#fff" : "#f3f4f6", border: `1.5px solid ${coverLetter && !clDownloading ? "#111111" : "#e7e7e7"}`, borderRadius: 7, color: coverLetter && !clDownloading ? "#111111" : "#a2a2a2", fontSize: 12, fontWeight: 700, cursor: coverLetter && !clDownloading ? "pointer" : "not-allowed", display: "flex", alignItems: "center", gap: 5, opacity: clDownloading ? 0.7 : 1 }}>
                 {clDownloading ? "⏳ Generating PDF..." : <><svg width={13} height={13} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg> Download PDF</>}
               </button>
             </div>
@@ -4417,18 +4379,18 @@ ${clJD}`
                   <div style={{ display: "flex", gap: 24 }} className="rb-font-cols">
                     <div style={{ flex: 1, position: "relative", zIndex: 2, display: "flex", flexDirection: "column" }}>
                       <div style={{ marginBottom: 16 }}>
-                        <div style={{ fontSize: 13, fontWeight: 800, color: "#1e293b", letterSpacing: 0.5, marginBottom: 4, display: "flex", alignItems: "center", gap: 6 }}>
-                          <div style={{ width: 6, height: 18, background: "#6366f1", borderRadius: 3 }} />
+                        <div style={{ fontSize: 13, fontWeight: 800, color: "#282828", letterSpacing: 0.5, marginBottom: 4, display: "flex", alignItems: "center", gap: 6 }}>
+                          <div style={{ width: 6, height: 18, background: "#2a2a2a", borderRadius: 3 }} />
                           Heading Font
                         </div>
-                        <div style={{ fontSize: 11, color: "#64748b", marginLeft: 12 }}>Name Â· Date Â· Signature</div>
+                        <div style={{ fontSize: 11, color: "#727272", marginLeft: 12 }}>Name · Date · Signature</div>
                       </div>
                       <div style={{ maxHeight: 320, overflowY: "auto", paddingRight: 8, marginRight: -8 }} className="custom-scroll">
                         {["Serif", "Sans-Serif"].map(cat => (
                           <div key={cat} style={{ marginBottom: 16 }}>
-                            <div style={{ fontSize: 10, fontWeight: 800, color: "#64748b", marginBottom: 8, letterSpacing: 1.5, display: "flex", alignItems: "center", gap: 6 }}>
+                            <div style={{ fontSize: 10, fontWeight: 800, color: "#727272", marginBottom: 8, letterSpacing: 1.5, display: "flex", alignItems: "center", gap: 6 }}>
                               {cat.toUpperCase()}
-                              <div style={{ flex: 1, height: 1, background: "linear-gradient(90deg, rgba(203, 213, 225, 0.5), transparent)" }} />
+                              <div style={{ flex: 1, height: 1, background: "linear-gradient(90deg, rgba(212,212,212, 0.5), transparent)" }} />
                             </div>
                             <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 6 }}>
                               {CL_FONTS.filter(f => f.category === cat).map(f => {
@@ -4438,14 +4400,14 @@ ${clJD}`
                                     style={{
                                       padding: "10px 14px", borderRadius: 12, cursor: "pointer",
                                       background: isSel ? "rgba(255, 255, 255, 0.9)" : "rgba(255, 255, 255, 0.4)",
-                                      border: isSel ? "1.5px solid #6366f1" : "1px solid rgba(226, 232, 240, 0.6)",
-                                      boxShadow: isSel ? "0 4px 12px rgba(99, 102, 241, 0.15)" : "0 2px 4px rgba(0,0,0,0.02)",
+                                      border: isSel ? "1.5px solid #2a2a2a" : "1px solid rgba(231,231,231, 0.6)",
+                                      boxShadow: isSel ? "0 4px 12px rgba(42,42,42, 0.15)" : "0 2px 4px rgba(0,0,0,0.02)",
                                       transform: isSel ? "translateY(-1px)" : "none",
                                       transition: "all 0.2s cubic-bezier(0.16, 1, 0.3, 1)"
                                     }}
                                     onMouseEnter={(e) => { if (!isSel) e.currentTarget.style.background = "rgba(255, 255, 255, 0.7)"; }}
                                     onMouseLeave={(e) => { if (!isSel) e.currentTarget.style.background = "rgba(255, 255, 255, 0.4)"; }}>
-                                    <span style={{ fontFamily: f.family, fontSize: 16, fontWeight: 500, color: isSel ? "#4f46e5" : "#1e293b", display: "block" }}>{f.name}</span>
+                                    <span style={{ fontFamily: f.family, fontSize: 16, fontWeight: 500, color: isSel ? "#111111" : "#282828", display: "block" }}>{f.name}</span>
                                   </div>
                                 );
                               })}
@@ -4455,22 +4417,22 @@ ${clJD}`
                       </div>
                     </div>
 
-                    <div className="rb-font-divider" style={{ width: 1, background: "linear-gradient(180deg, transparent, rgba(203, 213, 225, 0.6), transparent)" }} />
+                    <div className="rb-font-divider" style={{ width: 1, background: "linear-gradient(180deg, transparent, rgba(212,212,212, 0.6), transparent)" }} />
 
                     <div style={{ flex: 1, position: "relative", zIndex: 2, display: "flex", flexDirection: "column" }}>
                       <div style={{ marginBottom: 16 }}>
-                        <div style={{ fontSize: 13, fontWeight: 800, color: "#1e293b", letterSpacing: 0.5, marginBottom: 4, display: "flex", alignItems: "center", gap: 6 }}>
-                          <div style={{ width: 6, height: 18, background: "#8b5cf6", borderRadius: 3 }} />
+                        <div style={{ fontSize: 13, fontWeight: 800, color: "#282828", letterSpacing: 0.5, marginBottom: 4, display: "flex", alignItems: "center", gap: 6 }}>
+                          <div style={{ width: 6, height: 18, background: "#2a2a2a", borderRadius: 3 }} />
                           Body Font
                         </div>
-                        <div style={{ fontSize: 11, color: "#64748b", marginLeft: 12 }}>Paragraphs Â· All text</div>
+                        <div style={{ fontSize: 11, color: "#727272", marginLeft: 12 }}>Paragraphs · All text</div>
                       </div>
                       <div style={{ maxHeight: 320, overflowY: "auto", paddingRight: 8, marginRight: -8 }} className="custom-scroll">
                         {["Serif", "Sans-Serif"].map(cat => (
                           <div key={cat} style={{ marginBottom: 16 }}>
-                            <div style={{ fontSize: 10, fontWeight: 800, color: "#64748b", marginBottom: 8, letterSpacing: 1.5, display: "flex", alignItems: "center", gap: 6 }}>
+                            <div style={{ fontSize: 10, fontWeight: 800, color: "#727272", marginBottom: 8, letterSpacing: 1.5, display: "flex", alignItems: "center", gap: 6 }}>
                               {cat.toUpperCase()}
-                              <div style={{ flex: 1, height: 1, background: "linear-gradient(90deg, rgba(203, 213, 225, 0.5), transparent)" }} />
+                              <div style={{ flex: 1, height: 1, background: "linear-gradient(90deg, rgba(212,212,212, 0.5), transparent)" }} />
                             </div>
                             <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 6 }}>
                               {CL_FONTS.filter(f => f.category === cat).map(f => {
@@ -4480,14 +4442,14 @@ ${clJD}`
                                     style={{
                                       padding: "10px 14px", borderRadius: 12, cursor: "pointer",
                                       background: isSel ? "rgba(255, 255, 255, 0.9)" : "rgba(255, 255, 255, 0.4)",
-                                      border: isSel ? "1.5px solid #8b5cf6" : "1px solid rgba(226, 232, 240, 0.6)",
-                                      boxShadow: isSel ? "0 4px 12px rgba(139, 92, 246, 0.15)" : "0 2px 4px rgba(0,0,0,0.02)",
+                                      border: isSel ? "1.5px solid #2a2a2a" : "1px solid rgba(231,231,231, 0.6)",
+                                      boxShadow: isSel ? "0 4px 12px rgba(42,42,42, 0.15)" : "0 2px 4px rgba(0,0,0,0.02)",
                                       transform: isSel ? "translateY(-1px)" : "none",
                                       transition: "all 0.2s cubic-bezier(0.16, 1, 0.3, 1)"
                                     }}
                                     onMouseEnter={(e) => { if (!isSel) e.currentTarget.style.background = "rgba(255, 255, 255, 0.7)"; }}
                                     onMouseLeave={(e) => { if (!isSel) e.currentTarget.style.background = "rgba(255, 255, 255, 0.4)"; }}>
-                                    <span style={{ fontFamily: f.family, fontSize: 16, fontWeight: 500, color: isSel ? "#7c3aed" : "#1e293b", display: "block" }}>{f.name}</span>
+                                    <span style={{ fontFamily: f.family, fontSize: 16, fontWeight: 500, color: isSel ? "#111111" : "#282828", display: "block" }}>{f.name}</span>
                                   </div>
                                 );
                               })}
@@ -4508,7 +4470,7 @@ ${clJD}`
             {/* Toolbar */}
             <div className="rb-toolbar" style={{ padding: "9px 18px", background: C.toolbarBg, borderBottom: `1px solid ${C.border}`, display: "flex", alignItems: "center", gap: 8 }}>
               <button onClick={() => setShowTemplateModal(true)}
-                style={{ padding: "10px 18px", border: "1px solid rgba(107,77,176,0.20)", borderRadius: 14, cursor: "pointer", fontSize: 13, fontWeight: 800, background: "linear-gradient(180deg, #ffffff 0%, #f7f1ff 58%, #f0e6ff 100%)", color: "#5b3ea6", transition: "all 0.18s ease", display: "flex", alignItems: "center", gap: 8, boxShadow: "0 12px 24px rgba(107,77,176,0.12), inset 0 1px 0 rgba(255,255,255,0.98), inset 0 -3px 8px rgba(107,77,176,0.08), 0 2px 0 rgba(107,77,176,0.10)" }}>
+                style={{ padding: "10px 18px", border: "1px solid rgba(17,17,17,0.20)", borderRadius: 14, cursor: "pointer", fontSize: 13, fontWeight: 800, background: "linear-gradient(180deg, #ffffff 0%, #f3f3f3 58%, #eaeaea 100%)", color: "#111111", transition: "all 0.18s ease", display: "flex", alignItems: "center", gap: 8, boxShadow: "0 12px 24px rgba(17,17,17,0.12), inset 0 1px 0 rgba(255,255,255,0.98), inset 0 -3px 8px rgba(17,17,17,0.08), 0 2px 0 rgba(17,17,17,0.10)" }}>
                 <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2" /><line x1="3" y1="9" x2="21" y2="9" /><line x1="9" y1="21" x2="9" y2="9" /></svg>
                 {activeTemplateLabel}
               </button>
@@ -4555,19 +4517,19 @@ ${clJD}`
 
               {/* Zoom Controls */}
               <div style={{ display: "flex", alignItems: "center", gap: 4, marginRight: 12 }}>
-                <button disabled={activeTemplate === "5"} onClick={() => setZoom(z => Math.max(30, z - 10))}
-                  style={{ width: 28, height: 28, border: `1px solid ${C.border}`, borderRadius: 6, background: "#fff", cursor: activeTemplate === "5" ? "not-allowed" : "pointer", opacity: activeTemplate === "5" ? 0.5 : 1, fontSize: 16, fontWeight: 700, color: C.textMuted, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <button onClick={() => setZoom(z => Math.max(30, z - 10))}
+                  style={{ width: 28, height: 28, border: `1px solid ${C.border}`, borderRadius: 6, background: "#fff", cursor: "pointer", fontSize: 16, fontWeight: 700, color: C.textMuted, display: "flex", alignItems: "center", justifyContent: "center" }}>
                   −
                 </button>
                 <span style={{ fontSize: 11, fontWeight: 700, color: C.textMuted, minWidth: 40, textAlign: "center", userSelect: "none", opacity: activeTemplate === "5" ? 0.5 : 1 }}>{zoom}%</span>
-                <button disabled={activeTemplate === "5"} onClick={() => setZoom(z => Math.min(150, z + 10))}
-                  style={{ width: 28, height: 28, border: `1px solid ${C.border}`, borderRadius: 6, background: "#fff", cursor: activeTemplate === "5" ? "not-allowed" : "pointer", opacity: activeTemplate === "5" ? 0.5 : 1, fontSize: 16, fontWeight: 700, color: C.textMuted, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <button onClick={() => setZoom(z => Math.min(150, z + 10))}
+                  style={{ width: 28, height: 28, border: `1px solid ${C.border}`, borderRadius: 6, background: "#fff", cursor: "pointer", fontSize: 16, fontWeight: 700, color: C.textMuted, display: "flex", alignItems: "center", justifyContent: "center" }}>
                   +
                 </button>
               </div>
               {/* Export button */}
               <button disabled={aiLoading || isPdfDownloading || (activeTemplate === "5" && template5Preview.isCompiling)} onClick={handleResumeDownload}
-                style={{ height: 32, padding: "0 14px", background: "linear-gradient(135deg, #7c5cbf, #6b4db0)", border: "none", borderRadius: 8, color: "#fff", fontSize: 12, fontWeight: 600, display: "flex", alignItems: "center", gap: 6, cursor: isPdfDownloading ? "wait" : "pointer", boxShadow: "0 2px 8px rgba(107, 77, 176, 0.2)", opacity: isPdfDownloading ? 0.9 : 1 }}>
+                style={{ height: 32, padding: "0 14px", background: "linear-gradient(135deg, #111111, #111111)", border: "none", borderRadius: 8, color: "#fff", fontSize: 12, fontWeight: 600, display: "flex", alignItems: "center", gap: 6, cursor: isPdfDownloading ? "wait" : "pointer", boxShadow: "0 2px 8px rgba(17,17,17, 0.2)", opacity: isPdfDownloading ? 0.9 : 1 }}>
                 {isPdfDownloading ? (
                   <span style={{ width: 14, height: 14, borderRadius: "50%", border: "2px solid rgba(255,255,255,0.35)", borderTopColor: "#fff", display: "inline-block", animation: "resume-pdf-spin 0.8s linear infinite" }} />
                 ) : (
@@ -4579,42 +4541,12 @@ ${clJD}`
 
             <div className="rb-preview-area" style={{ flex: 1, overflowY: "auto", background: C.previewBg, padding: "28px 0 60px", display: "flex", flexDirection: "column", alignItems: "center" }}>
               {activeTemplate === "5" ? (
-                <Template5Preview data={data} onPreviewChange={setTemplate5Preview} />
-              ) : (() => {
-                const scale = windowWidth <= 640
-                  ? Math.max(0.3, (windowWidth - 16) / PAGE_W)
-                  : windowWidth <= 1024
-                  ? Math.max(0.4, (windowWidth - 220) / PAGE_W)
-                  : zoom / 100;
-                const outerW = windowWidth <= 1024 ? Math.round(PAGE_W * scale) : PAGE_W;
-                return (
-                  <div style={{
-                    width: outerW,
-                    overflow: "visible",
-                    flexShrink: 0,
-                    display: "flex",
-                    justifyContent: "flex-start"
-                  }}>
-                    <div style={{
-                      transform: `scale(${scale})`,
-                      transformOrigin: "top left",
-                      width: PAGE_W,
-                      marginBottom: `${PAGE_H * (scale - 1)}px`,
-                      flexShrink: 0
-                    }}>
-                      <PaginatedResume
-                        data={data}
-                        template={activeTemplate}
-                        exportRef={previewRef}
-                        headingFont={headingFont}
-                        bodyFont={bodyFont}
-                        fontSize={resumeFontSize}
-                        lineHeight={resumeLineHeight}
-                      />
-                    </div>
-                  </div>
-                );
-              })()}
+                <Template5Preview data={data} zoom={zoom} onPreviewChange={setTemplate5Preview} />
+              ) : (
+                <FitPage zoom={zoom}>
+                  <PaginatedResume data={data} template={activeTemplate} exportRef={previewRef} headingFont={headingFont} bodyFont={bodyFont} fontSize={resumeFontSize} lineHeight={resumeLineHeight} />
+                </FitPage>
+              )}
             </div>
           </>
         )}
@@ -4897,32 +4829,32 @@ function CoverLetterForm({ clJD, setClJD, clTone, setClTone, clLength, setClLeng
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 2 }}>
-        <div style={{ width: 28, height: 28, background: "#f5f3ff", border: "1.5px solid #ddd6fe", borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <svg width={13} height={13} viewBox="0 0 24 24" fill="none" stroke="#7c3aed" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={icons.coverLetter} /></svg>
+        <div style={{ width: 28, height: 28, background: "#f4f4f4", border: "1.5px solid #dadada", borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <svg width={13} height={13} viewBox="0 0 24 24" fill="none" stroke="#111111" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={icons.coverLetter} /></svg>
         </div>
         <div>
-          <div style={{ fontSize: 14, fontWeight: 800, color: "#1a2332" }}>Cover Letter Generator</div>
-          <div style={{ fontSize: 10, color: "#6b7688" }}>AI writes from your resume + job description</div>
+          <div style={{ fontSize: 14, fontWeight: 800, color: "#222222" }}>Cover Letter Generator</div>
+          <div style={{ fontSize: 10, color: "#757575" }}>AI writes from your resume + job description</div>
         </div>
       </div>
 
-      <div style={{ background: "#f9fafb", border: "1px solid #e5e9f0", borderRadius: 10, padding: 13 }}>
-        <div style={{ fontSize: 10, fontWeight: 800, color: "#7c3aed", letterSpacing: 1, marginBottom: 7 }}>STEP 1 · PASTE JOB DESCRIPTION</div>
+      <div style={{ background: "#f9fafb", border: "1px solid #e9e9e9", borderRadius: 10, padding: 13 }}>
+        <div style={{ fontSize: 10, fontWeight: 800, color: "#111111", letterSpacing: 1, marginBottom: 7 }}>STEP 1 · PASTE JOB DESCRIPTION</div>
         <textarea value={clJD} onChange={e => setClJD(e.target.value)} placeholder="Paste the full job description here..." rows={6} style={{ ...IS, resize: "vertical", fontSize: 11, lineHeight: 1.6 }} />
-        {clJD.trim() && <div style={{ fontSize: 10, color: "#9aa3af", marginTop: 4 }}>{clJD.trim().split(/\s+/).length} words</div>}
+        {clJD.trim() && <div style={{ fontSize: 10, color: "#a2a2a2", marginTop: 4 }}>{clJD.trim().split(/\s+/).length} words</div>}
       </div>
 
-      <div style={{ background: "#f9fafb", border: "1px solid #e5e9f0", borderRadius: 10, padding: 13 }}>
-        <div style={{ fontSize: 10, fontWeight: 800, color: "#7c3aed", letterSpacing: 1, marginBottom: 10 }}>STEP 2 · CUSTOMIZE</div>
+      <div style={{ background: "#f9fafb", border: "1px solid #e9e9e9", borderRadius: 10, padding: 13 }}>
+        <div style={{ fontSize: 10, fontWeight: 800, color: "#111111", letterSpacing: 1, marginBottom: 10 }}>STEP 2 · CUSTOMIZE</div>
         <div style={{ display: "flex", gap: 8, marginBottom: 9 }}>
           <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 10, fontWeight: 700, color: "#6b7688", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 4 }}>Tone</div>
+            <div style={{ fontSize: 10, fontWeight: 700, color: "#757575", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 4 }}>Tone</div>
             <select value={clTone} onChange={e => setClTone(e.target.value)} style={{ ...IS, fontSize: 11, cursor: "pointer" }}>
               {["Professional", "Confident", "Enthusiastic", "Formal", "Creative", "Concise"].map(t => <option key={t}>{t}</option>)}
             </select>
           </div>
           <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 10, fontWeight: 700, color: "#6b7688", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 4 }}>Length</div>
+            <div style={{ fontSize: 10, fontWeight: 700, color: "#757575", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 4 }}>Length</div>
             <select value={clLength} onChange={e => setClLength(e.target.value)} style={{ ...IS, fontSize: 11, cursor: "pointer" }}>
               <option value="Short">Short (~150 words)</option>
               <option value="Medium">Medium (~250 words)</option>
@@ -4932,34 +4864,34 @@ function CoverLetterForm({ clJD, setClJD, clTone, setClTone, clLength, setClLeng
         </div>
         <div style={{ display: "flex", gap: 8 }}>
           <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 10, fontWeight: 700, color: "#6b7688", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 4 }}>Hiring Manager</div>
+            <div style={{ fontSize: 10, fontWeight: 700, color: "#757575", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 4 }}>Hiring Manager</div>
             <input value={clHiringManager} onChange={e => setClHiringManager(e.target.value)} placeholder="Mr. Sharma (optional)" style={{ ...IS, fontSize: 11 }} />
           </div>
           <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 10, fontWeight: 700, color: "#6b7688", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 4 }}>Company Name</div>
+            <div style={{ fontSize: 10, fontWeight: 700, color: "#757575", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 4 }}>Company Name</div>
             <input value={clCompany} onChange={e => setClCompany(e.target.value)} placeholder="Google, TechCorp..." style={{ ...IS, fontSize: 11 }} />
           </div>
         </div>
         <div style={{ display: "flex", gap: 8 }}>
           <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 10, fontWeight: 700, color: "#6b7688", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 4 }}>Job Title</div>
+            <div style={{ fontSize: 10, fontWeight: 700, color: "#757575", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 4 }}>Job Title</div>
             <input value={clJobTitle} onChange={e => setClJobTitle(e.target.value)} placeholder={detectedJobTitle || "e.g. Data Analyst"} style={{ ...IS, fontSize: 11 }} />
-            {detectedJobTitle && !clJobTitle && <div style={{ fontSize: 9, color: "#9aa3af", marginTop: 3 }}>Auto-detected: {detectedJobTitle}</div>}
+            {detectedJobTitle && !clJobTitle && <div style={{ fontSize: 9, color: "#a2a2a2", marginTop: 3 }}>Auto-detected: {detectedJobTitle}</div>}
           </div>
         </div>
       </div>
 
       <button onClick={onGenerate} disabled={clLoading}
-        style={{ width: "100%", padding: "12px 16px", background: clLoading ? "#e5e7eb" : "linear-gradient(135deg, #7c3aed 0%, #2563eb 100%)", border: "none", borderRadius: 10, color: clLoading ? "#9ca3af" : "#fff", fontSize: 13, fontWeight: 800, letterSpacing: 0.3, cursor: clLoading ? "not-allowed" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+        style={{ width: "100%", padding: "12px 16px", background: clLoading ? "#e7e7e7" : "linear-gradient(135deg, #111111 0%, #111111 100%)", border: "none", borderRadius: 10, color: clLoading ? "#a2a2a2" : "#fff", fontSize: 13, fontWeight: 800, letterSpacing: 0.3, cursor: clLoading ? "not-allowed" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
         {clLoading ? <><span>⏳</span> Creating your cover letter...</> : <><span>✨</span> Generate Professional Cover Letter</>}
       </button>
 
       {clError && <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, padding: "8px 12px", fontSize: 11, color: "#dc2626" }}>⚠️ {clError}</div>}
 
-      <div style={{ background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 9, padding: "10px 13px" }}>
-        <div style={{ fontSize: 10, fontWeight: 800, color: "#92400e", letterSpacing: 0.5, marginBottom: 6 }}>⚡ TIPS FOR BEST RESULTS</div>
+      <div style={{ background: "#fbfbfb", border: "1px solid #a8a8a8", borderRadius: 9, padding: "10px 13px" }}>
+        <div style={{ fontSize: 10, fontWeight: 800, color: "#111111", letterSpacing: 0.5, marginBottom: 6 }}>⚡ TIPS FOR BEST RESULTS</div>
         {["Fill in your Experience + Skills before generating", "Paste the complete job description for better matching", "Use Edit mode in the preview to fine-tune the output", "Try Regenerate to get a different version"].map((t, i) => (
-          <div key={i} style={{ fontSize: 10.5, color: "#92400e", marginBottom: i < 3 ? 4 : 0, display: "flex", gap: 5 }}><span>•</span><span>{t}</span></div>
+          <div key={i} style={{ fontSize: 10.5, color: "#111111", marginBottom: i < 3 ? 4 : 0, display: "flex", gap: 5 }}><span>•</span><span>{t}</span></div>
         ))}
       </div>
     </div>

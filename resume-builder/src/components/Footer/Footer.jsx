@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import './Footer.css';
 
 const columns = [
@@ -22,7 +22,7 @@ const columns = [
             { label: 'PDF Export', path: '/ats-resume-builder' },
             { label: 'Cold Email', path: '/network-outreach' },
             { label: 'Cold DM', path: '/network-outreach' },
-            { label: '100+ Job Portals', path: '/job-portals' },
+            { label: 'Job Portals by Country', path: '/job-portals' },
         ],
     },
     {
@@ -46,8 +46,8 @@ export default function Footer() {
 
                 {/* Brand column */}
                 <div className="footer-brand">
-                    <div className="footer-logo" onClick={() => navigate('/')}>
-                        <img src="/high-resolution-color-logo.png" alt="ATSForge Logo" className="footer-logo-img" />
+                    <div className="footer-logo" onClick={() => { navigate('/'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
+                        <img src="/atsforge-logo.svg" alt="ATSForge Logo" className="footer-logo-img" />
                     </div>
                     <p className="footer-tagline">
                         Build professional, ATS-optimized resumes in minutes.<br />
@@ -59,14 +59,9 @@ export default function Footer() {
                 {columns.map(col => (
                     <div key={col.title} className="footer-col">
                         <div className="footer-col-title">{col.title}</div>
-                        {col.links.map(link => (
-                            <span
-                                key={link.label}
-                                className="footer-col-link"
-                                onClick={link.path ? () => navigate(link.path, { state: link.state }) : undefined}
-                            >
-                                {link.label}
-                            </span>
+                        {col.links.map(link => (link.path
+                            ? <Link key={link.label} className="footer-col-link" to={link.path} state={link.state}>{link.label}</Link>
+                            : <span key={link.label} className="footer-col-link">{link.label}</span>
                         ))}
                     </div>
                 ))}
@@ -78,9 +73,11 @@ export default function Footer() {
                 <div className="footer-bottom-links">
                     <span>Free to use</span>
                     <span className="footer-dot">·</span>
-                    <span className="footer-bottom-link" onClick={() => navigate('/privacy-policy')}>Privacy Policy</span>
+                    <a className="footer-bottom-link" href="/guides">Guides</a>
                     <span className="footer-dot">·</span>
-                    <span className="footer-bottom-link" onClick={() => navigate('/terms-and-conditions')}>Terms & Conditions</span>
+                    <Link className="footer-bottom-link" to="/privacy-policy">Privacy Policy</Link>
+                    <span className="footer-dot">·</span>
+                    <Link className="footer-bottom-link" to="/terms-and-conditions">Terms & Conditions</Link>
                 </div>
             </div>
         </footer>

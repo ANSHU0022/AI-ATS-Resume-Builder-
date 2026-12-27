@@ -35,7 +35,7 @@ export function getSafeAIMessageFromError(error, fallback) {
   if (/backend server was unreachable|Failed to fetch|NetworkError|network/i.test(message)) {
     return "AI is temporarily unavailable. Please try again in a few minutes.";
   }
-  if (/rate limit|too large|tpm|llama|gemma|groq|model/i.test(message)) {
+  if (/rate limit|too large|tpm|gpt-oss|qwen|groq|model/i.test(message)) {
     return "AI is busy right now. Please try again in a few minutes.";
   }
 

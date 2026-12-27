@@ -1,8 +1,8 @@
 .pageContainer {
     display: flex;
     flex-direction: column;
-    height: 100vh;
-    width: 100vw;
+    height: var(--screen);
+    width: 100%;
     overflow: hidden;
     background-color: #1e1e1e;
 }
@@ -29,7 +29,7 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    background-color: #525659;
+    background-color: #555555;
 }
 
 .divider {
@@ -39,7 +39,7 @@
     z-index: 10;
     transition: background-color 0.2s ease;
 }
-.divider:hover { background-color: #4CAF50; }
+.divider:hover { background-color: #ffffff; }
 
 /* ── Mobile Bottom Nav ── */
 .mobileBottomNav {
@@ -47,7 +47,7 @@
     position: fixed;
     bottom: 0; left: 0; right: 0;
     height: 64px;
-    background: linear-gradient(180deg, #2a2a3a 0%, #1e1e2e 100%);
+    background: linear-gradient(180deg, #2b2b2b 0%, #1f1f1f 100%);
     border-top: 1.5px solid rgba(100,200,100,0.2);
     border-radius: 20px 20px 0 0;
     z-index: 200;
@@ -58,7 +58,7 @@
 .mobileBottomNav button {
     flex: 1;
     border: none;
-    background: linear-gradient(160deg, #2d2d3d 0%, #252535 100%);
+    background: linear-gradient(160deg, #2e2e2e 0%, #262626 100%);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -66,7 +66,7 @@
     gap: 3px;
     font-size: 9px;
     font-weight: 700;
-    color: #6b7280;
+    color: #727272;
     cursor: pointer;
     padding: 7px 4px;
     transition: color 0.15s, background 0.15s, transform 0.1s, box-shadow 0.1s;
@@ -91,16 +91,16 @@
         inset 0 -2px 0 rgba(74,222,128,0.08) !important;
 }
 .mobileNavCompiling {
-    color: #f59e0b !important;
+    color: #111111 !important;
     animation: compilePulse 1s ease-in-out infinite;
 }
 .mobileNavDownload {
-    color: #60a5fa !important;
-    background: linear-gradient(160deg, #1a1e2e 0%, #151825 100%) !important;
+    color: #2a2a2a !important;
+    background: linear-gradient(160deg, #1e1e1e 0%, #181818 100%) !important;
     box-shadow:
-        0 3px 10px rgba(96,165,250,0.15),
-        inset 0 1px 0 rgba(96,165,250,0.1),
-        inset 0 -2px 0 rgba(96,165,250,0.08) !important;
+        0 3px 10px rgba(42,42,42,0.15),
+        inset 0 1px 0 rgba(42,42,42,0.1),
+        inset 0 -2px 0 rgba(42,42,42,0.08) !important;
 }
 @keyframes compilePulse {
     0%, 100% { opacity: 1; }
@@ -112,7 +112,7 @@
     display: none;
     position: fixed;
     bottom: 64px; left: 0; right: 0;
-    background: #1e1e2e;
+    background: #1f1f1f;
     border-top: 1px solid rgba(100,200,100,0.2);
     border-radius: 16px 16px 0 0;
     z-index: 190;
@@ -133,18 +133,18 @@
     border-bottom: 1px solid rgba(255,255,255,0.08);
     font-size: 13px;
     font-weight: 700;
-    color: #e5e7eb;
+    color: #e7e7e7;
     flex-shrink: 0;
     position: sticky;
     top: 0;
-    background: #1e1e2e;
+    background: #1f1f1f;
     z-index: 1;
 }
 .mobileTemplateClose {
     width: 28px; height: 28px;
     background: rgba(255,255,255,0.08);
     border: none; border-radius: 7px;
-    color: #9ca3af; font-size: 14px;
+    color: #a2a2a2; font-size: 14px;
     cursor: pointer; display: flex;
     align-items: center; justify-content: center;
     transition: background 0.15s;

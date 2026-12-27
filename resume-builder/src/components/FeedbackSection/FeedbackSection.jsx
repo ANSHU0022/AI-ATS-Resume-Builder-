@@ -1,5 +1,9 @@
 import { useState } from 'react';
+import FeedbackMeter, { WhatsAppLogo } from './FeedbackMeter.jsx';
 import './FeedbackSection.css';
+
+const WHATSAPP = 'https://wa.me/919304002266?text=';
+const CHAT_URL = WHATSAPP + encodeURIComponent('Hi, I came through your ATSForge Resume Builder.');
 
 const INITIAL_FORM = {
     name: '',
@@ -45,7 +49,7 @@ export default function FeedbackSection() {
             formData.message,
         ].join('\n');
 
-        const whatsappUrl = `https://wa.me/919304002266?text=${encodeURIComponent(formattedMessage)}`;
+        const whatsappUrl = WHATSAPP + encodeURIComponent(formattedMessage);
         window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
 
         setFormData(INITIAL_FORM);
@@ -56,7 +60,6 @@ export default function FeedbackSection() {
             <div className="feedback-shell">
                 <div className="feedback-copy">
                     <div className="feedback-pill">
-                        <span className="feedback-pill-dot" />
                         Your Feedback Matters
                     </div>
 
@@ -65,48 +68,11 @@ export default function FeedbackSection() {
                         <span> every job seeker</span>
                     </h2>
 
-                    <p className="feedback-intro">
-                        Share your feedback, report any issue, or request a feature you want next.
-                        Every message goes directly to our WhatsApp so we can review it quickly,
-                        fix problems faster, and keep improving your experience.
-                    </p>
+                    <FeedbackMeter />
 
-                    <div className="feedback-points">
-                        <div className="feedback-point">
-                            <div className="feedback-point-icon">💬</div>
-                            <div>
-                                <h3>Share honest feedback</h3>
-                                <p>Tell us what you liked, what felt confusing, and what can be better.</p>
-                            </div>
-                        </div>
-
-                        <div className="feedback-point">
-                            <div className="feedback-point-icon">🛠</div>
-                            <div>
-                                <h3>Report issues easily</h3>
-                                <p>If something is broken or not working, describe it and we will work on fixing it.</p>
-                            </div>
-                        </div>
-
-                        <div className="feedback-point">
-                            <div className="feedback-point-icon">✨</div>
-                            <div>
-                                <h3>Request new features</h3>
-                                <p>Want a new resume tool or workflow? Send your idea and help shape future updates.</p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div className="feedback-contact-card">
-                        <span className="feedback-contact-label">WhatsApp feedback line</span>
-                        <a href="https://wa.me/919304002266" target="_blank" rel="noreferrer">
-                            +91 9304002266
-                        </a>
-                        <p>
-                            Opens in WhatsApp with all details pre-filled in a clean format,
-                            so you can review and send instantly.
-                        </p>
-                    </div>
+                    <a className="feedback-whatsapp" href={CHAT_URL} target="_blank" rel="noopener noreferrer">
+                        <WhatsAppLogo />Chat with me on WhatsApp
+                    </a>
                 </div>
 
                 <div className="feedback-form-card">

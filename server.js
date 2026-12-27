@@ -42,7 +42,7 @@ app.use(express.json({ limit: "10mb" })); // Allow large resume payloads
 app.use(express.urlencoded({ limit: "25mb", extended: true }));
 
 // Serve the built React app (Vite build output)
-app.use(express.static(DIST_DIR));
+app.use(express.static(DIST_DIR, { redirect: false }));
 
 // ── Proxy endpoint: /api/groq ─────────────────────────────────────────────────
 app.post("/api/groq", async (req, res) => {
@@ -88,7 +88,12 @@ app.use('/api/latex', require('./resume-builder/backend/latex-editor/routes/late
 app.use('/api/pdf', require('./resume-builder/backend/pdf/routes/pdfRoutes.cjs'));
 
 // Fallback: serve React app for all other routes (SPA routing)
-app.get("*", (_, res) => res.sendFile(path.join(DIST_DIR, "index.html")));
+app.get("*", (req, res) => {
+  // Each page has its own prebuilt HTML (title, description); others use the main one.
+  res.sendFile(path.posix.join(req.path, "index.html"), { root: DIST_DIR }, (err) => {
+    if (err && !res.headersSent) res.sendFile("index.html", { root: DIST_DIR });
+  });
+});
 
 app.listen(PORT, () => {
   console.log(`✅ Groq proxy running at http://localhost:${PORT}`);
